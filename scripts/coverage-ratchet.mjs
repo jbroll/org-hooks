@@ -41,6 +41,8 @@
 //   --branches        also gate branch coverage (default: $COVERAGE_BRANCHES=1; off)
 //   --branch-tolerance N  absolute branch-count slack, the branch counterpart of
 //                     --line-tolerance (default: $COVERAGE_BRANCH_TOLERANCE or 2)
+//   COVERAGE_NAG      0–1; staged files below this line coverage are listed with
+//                     a non-blocking request for tests (default 0.90; 0 = off)
 //   --check-all       gate every baseline entry present in the lcov, not only the
 //                     staged files (default: $COVERAGE_CHECK_ALL=1; off)
 //   --src-root DIR    strip path prefix up to this dir name when normalising lcov
@@ -62,10 +64,12 @@
 import { execSync } from "node:child_process";
 import fs from "node:fs";
 import {
+  belowNag,
   branchPct,
   checkOne,
   fmtPct,
   formatBaseline,
+  formatNag,
   parseBaseline,
   parseLcov,
   pct,
@@ -85,6 +89,7 @@ let regressionWaiver = Number(process.env.COVERAGE_REGRESSION_WAIVER ?? "0.90");
 let waiverDrop = Number(process.env.COVERAGE_REGRESSION_WAIVER_DROP ?? "0.05");
 let lineTolerance = Number(process.env.COVERAGE_LINE_TOLERANCE ?? "5");
 let branchTolerance = Number(process.env.COVERAGE_BRANCH_TOLERANCE ?? "2");
+const nagThreshold = Number(process.env.COVERAGE_NAG ?? "0.90");
 let srcRoot = "src";
 /** @type {string[]} Repeatable; each value may itself be space-separated. */
 let roots = [];
@@ -226,6 +231,9 @@ for (const file of [...stagedFiles, ...alsoCheck]) {
   });
   if (fail) failures.push(fail);
 }
+
+const nag = formatNag(belowNag(stagedFiles, lcov, nagThreshold), nagThreshold);
+if (nag) console.error(nag);
 
 if (failures.length > 0) {
   // Classify each failure so the user knows what action to take.

@@ -277,6 +277,39 @@ export function checkOne(
 }
 
 /**
+ * Checked files whose line coverage is below `threshold`, lowest first. A file
+ * with no lcov entry counts as 0%. A threshold of 0 or less lists nothing.
+ * @param {string[]} files
+ * @param {Record<string, FileMetric>} lcov
+ * @param {number} threshold
+ * @returns {{ file: string; pct: number }[]}
+ */
+export function belowNag(files, lcov, threshold) {
+  if (!(threshold > 0)) return [];
+  return [...new Set(files)]
+    .filter((f) => !f.endsWith(".d.ts"))
+    .map((file) => ({ file, pct: lcov[file] ? pct(lcov[file]) : 0 }))
+    .filter((e) => e.pct < threshold)
+    .sort((a, b) => a.pct - b.pct || a.file.localeCompare(b.file));
+}
+
+/**
+ * @param {{ file: string; pct: number }[]} below
+ * @param {number} threshold
+ * @returns {string|null}
+ */
+export function formatNag(below, threshold) {
+  if (below.length === 0) return null;
+  const noun = below.length === 1 ? "file" : "files";
+  const pc = (/** @type {number} */ p) => `${(p * 100).toFixed(1)}%`;
+  return [
+    `coverage: ${below.length} staged ${noun} below ${Number((threshold * 100).toFixed(1))}% line coverage (not blocking):`,
+    ...below.map((e) => `  ${e.file}  ${pc(e.pct)}`),
+    "Agent: add tests for these files when convenient, preferably in this branch.",
+  ].join("\n");
+}
+
+/**
  * Compute the next baseline after a passing run — improvements anywhere in
  * lcov ratchet the stored % up; existing entries not in this lcov stay put.
  * @param {Record<string, number|BaselineEntry>} prev  Baseline entries.

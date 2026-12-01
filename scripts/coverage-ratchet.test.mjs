@@ -1,7 +1,7 @@
 // Tests for coverage-ratchet-lib.mjs (pure helpers) and the CLI script
 // end-to-end via subprocess. Run with:  node --test scripts/coverage-ratchet.test.mjs
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -10,10 +10,12 @@ import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 
 import {
+  belowNag,
   branchPct,
   checkOne,
   fmtPct,
   formatBaseline,
+  formatNag,
   normalisePath,
   parseBaseline,
   parseLcov,
@@ -472,6 +474,59 @@ test("reseedBaseline: a genuine improvement raises the mark", () => {
   assert.equal(next["src/a.ts"].lines, 0.9);
 });
 
+// ───────────────────────────── belowNag / formatNag ─────────────────────────
+
+const NAG_LCOV = {
+  "src/high.ts": { linesFound: 100, linesHit: 95 },
+  "src/edge.ts": { linesFound: 100, linesHit: 90 },
+  "src/mid.ts": { linesFound: 100, linesHit: 78 },
+  "src/low.ts": { linesFound: 1000, linesHit: 412 },
+};
+
+test("belowNag: lists files below the threshold, lowest first", () => {
+  const files = ["src/mid.ts", "src/high.ts", "src/low.ts", "src/edge.ts"];
+  assert.deepEqual(
+    belowNag(files, NAG_LCOV, 0.9).map((e) => e.file),
+    ["src/low.ts", "src/mid.ts"],
+  );
+});
+
+test("belowNag: a file with no lcov entry counts as 0%", () => {
+  assert.deepEqual(belowNag(["src/mid.ts", "src/none.ts"], NAG_LCOV, 0.9), [
+    { file: "src/none.ts", pct: 0 },
+    { file: "src/mid.ts", pct: 0.78 },
+  ]);
+});
+
+test("belowNag: only the files passed are considered", () => {
+  assert.deepEqual(belowNag(["src/high.ts"], NAG_LCOV, 0.9), []);
+});
+
+test("belowNag: a threshold of 0 lists nothing", () => {
+  assert.deepEqual(belowNag(["src/low.ts", "src/none.ts"], NAG_LCOV, 0), []);
+});
+
+test("belowNag: .d.ts files are never listed", () => {
+  assert.deepEqual(belowNag(["src/types.d.ts"], NAG_LCOV, 0.9), []);
+});
+
+test("formatNag: one block naming each file and asking the agent for tests", () => {
+  const out = formatNag(belowNag(["src/mid.ts", "src/low.ts"], NAG_LCOV, 0.9), 0.9);
+  assert.equal(
+    out,
+    [
+      "coverage: 2 staged files below 90% line coverage (not blocking):",
+      "  src/low.ts  41.2%",
+      "  src/mid.ts  78.0%",
+      "Agent: add tests for these files when convenient, preferably in this branch.",
+    ].join("\n"),
+  );
+});
+
+test("formatNag: nothing to report is null", () => {
+  assert.equal(formatNag([], 0.9), null);
+});
+
 // ───────────────────────────── CLI end-to-end ───────────────────────────────
 
 function mkSandbox() {
@@ -495,21 +550,13 @@ function writeLcov(dir, entries) {
 }
 
 function runRatchet(dir, args, env = {}) {
-  try {
-    const out = execFileSync("node", [RATCHET_BIN, ...args], {
-      cwd: dir,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-      env: { ...process.env, ...env },
-    });
-    return { code: 0, stdout: out, stderr: "" };
-  } catch (e) {
-    return {
-      code: e.status ?? 1,
-      stdout: e.stdout?.toString() ?? "",
-      stderr: e.stderr?.toString() ?? "",
-    };
-  }
+  const r = spawnSync("node", [RATCHET_BIN, ...args], {
+    cwd: dir,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    env: { ...process.env, ...env },
+  });
+  return { code: r.status ?? 1, stdout: r.stdout, stderr: r.stderr };
 }
 
 test("CLI: auto-seeds when baseline missing", () => {
@@ -772,6 +819,103 @@ test("CLI: --branches records nothing for a file the lcov measured no branches o
     assert.equal(r.code, 0, r.stderr);
     const after = JSON.parse(readFileSync(baseline, "utf8"));
     assert.equal(after.files["src/a.ts"], 90, "stays a bare lines-only number");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ───────────────────────────── CLI: coverage nag ────────────────────────────
+
+const NAG_LINE = /^coverage: .* below .* line coverage \(not blocking\):$/m;
+
+function nagSandbox(baselineFiles, lcovEntries) {
+  const dir = mkSandbox();
+  const baseline = join(dir, "b.json");
+  writeFileSync(baseline, formatBaseline(baselineFiles));
+  const lcov = writeLcov(dir, lcovEntries);
+  return { dir, args: ["--lcov", lcov, "--baseline", baseline] };
+}
+
+test("CLI: a passing run nags about staged files below the default 90%", () => {
+  const { dir, args } = nagSandbox(
+    { "src/low.ts": 0.4, "src/mid.ts": 0.7 },
+    {
+      "src/low.ts": { lf: 1000, lh: 412 },
+      "src/mid.ts": { lf: 100, lh: 78 },
+      "src/high.ts": { lf: 100, lh: 95 },
+    },
+  );
+  try {
+    const r = runRatchet(dir, [...args, "src/mid.ts", "src/high.ts", "src/low.ts"], {
+      COVERAGE_NAG: undefined,
+    });
+    assert.equal(r.code, 0, r.stderr);
+    assert.ok(
+      r.stderr.includes(
+        [
+          "coverage: 2 staged files below 90% line coverage (not blocking):",
+          "  src/low.ts  41.2%",
+          "  src/mid.ts  78.0%",
+          "Agent: add tests for these files when convenient, preferably in this branch.",
+        ].join("\n"),
+      ),
+      r.stderr,
+    );
+    assert.doesNotMatch(r.stderr, /src\/high\.ts/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("CLI: a failing run still nags, and the exit code is the ratchet's", () => {
+  const { dir, args } = nagSandbox({ "src/a.ts": 1 }, { "src/a.ts": { lf: 1000, lh: 500 } });
+  try {
+    const on = runRatchet(dir, [...args, "src/a.ts"], { COVERAGE_NAG: "0.9" });
+    const off = runRatchet(dir, [...args, "src/a.ts"], { COVERAGE_NAG: "0" });
+    assert.equal(on.code, 1);
+    assert.equal(off.code, 1);
+    assert.match(on.stderr, NAG_LINE);
+    assert.match(on.stderr, /^ {2}src\/a\.ts {2}50\.0%$/m);
+    assert.match(on.stderr, /coverage ratchet FAILED/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("CLI: COVERAGE_NAG=0 turns the nag off without changing the result", () => {
+  const { dir, args } = nagSandbox({ "src/a.ts": 0.4 }, { "src/a.ts": { lf: 100, lh: 50 } });
+  try {
+    const r = runRatchet(dir, [...args, "src/a.ts"], { COVERAGE_NAG: "0" });
+    assert.equal(r.code, 0, r.stderr);
+    assert.doesNotMatch(r.stderr, NAG_LINE);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("CLI: no nag when every staged file is at or above the threshold", () => {
+  const { dir, args } = nagSandbox(
+    { "src/a.ts": 0.9, "src/b.ts": 1 },
+    { "src/a.ts": { lf: 100, lh: 90 }, "src/b.ts": { lf: 100, lh: 100 } },
+  );
+  try {
+    const r = runRatchet(dir, [...args, "src/a.ts", "src/b.ts"], { COVERAGE_NAG: undefined });
+    assert.equal(r.code, 0, r.stderr);
+    assert.doesNotMatch(r.stderr, NAG_LINE);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("CLI: the nag covers staged files only, even under --check-all", () => {
+  const { dir, args } = nagSandbox(
+    { "src/a.ts": 0.9, "src/other.ts": 0.3 },
+    { "src/a.ts": { lf: 100, lh: 95 }, "src/other.ts": { lf: 100, lh: 30 } },
+  );
+  try {
+    const r = runRatchet(dir, ["--check-all", ...args, "src/a.ts"], { COVERAGE_NAG: undefined });
+    assert.equal(r.code, 0, r.stderr);
+    assert.doesNotMatch(r.stderr, NAG_LINE);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

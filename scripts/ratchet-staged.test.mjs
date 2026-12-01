@@ -183,6 +183,21 @@ test("--branches is forwarded to the ratchet", () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+test("the nag lists filtered staged files below 90%, unloaded ones at 0%", () => {
+  const dir = repo({ baseline: BASELINE_LOW });
+  writeFileSync(join(dir, "src/gone.ts"), "export const g = 1;\n");
+  writeFileSync(join(dir, "src/a.test.ts"), "test\n");
+  spawnSync("git", ["add", "src/gone.ts", "src/a.test.ts"], { cwd: dir });
+  const r = run(dir, [], { COVERAGE_NAG: undefined });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(
+    r.stderr,
+    /coverage: 2 staged files below 90% line coverage \(not blocking\):\n {2}src\/gone\.ts {2}0\.0%\n {2}src\/a\.ts {2}50\.0%\nAgent: add tests/,
+  );
+  assert.doesNotMatch(r.stderr, /a\.test\.ts {2}/);
+  rmSync(dir, { recursive: true, force: true });
+});
+
 test("COVERAGE_BRANCHES=1 is forwarded to the ratchet", () => {
   const dir = repo({ lcov: LCOV_BRANCHES, baseline: BASELINE_BRANCHES });
   const r = run(dir, [], { COVERAGE_BRANCHES: "1" });

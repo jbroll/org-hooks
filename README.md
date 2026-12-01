@@ -557,6 +557,11 @@ baselined at 100% may fall to 95% unremarked but fails at 94%),
 `COVERAGE_LINE_TOLERANCE` (absolute covered-line slack, default
 5 — a drop passes within *either* the pp tolerance or this many lines).
 
+`COVERAGE_NAG` (0–1, default 0.90) lists the checked staged files below that
+line coverage, including files no test loads at 0%, and asks the agent reading
+the hook output to add tests for them; it never changes the ratchet's result,
+and `COVERAGE_NAG=0` turns it off.
+
 **Tests**: pure helpers live in `scripts/coverage-ratchet-lib.mjs`; run the
 suite with `node --test scripts/coverage-ratchet.test.mjs` (uses node:test,
 no external deps). The dispatch core and staged-filter wrapper have their own
