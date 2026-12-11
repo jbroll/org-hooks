@@ -62,6 +62,10 @@
 #   COVERAGE_RATCHET_GLOB  ERE selecting which staged files the union ratchet
 #                    gates. Default ^(src|packages)/.*\.(ts|tsx|js|jsx|mjs|cjs)$.
 #                    A repo with more roots widens it to match.
+#   TS_COMMENT_HYGIENE  Set to 1 to run ts-comment-hygiene, which bans the
+#                    TSDoc tags @example/@param/@returns/@type/@typedef in
+#                    staged TS/JS (allow file .no-jsdoc-tags-allow). Default
+#                    unset: the job does nothing and exits 0.
 #   SCI_BIN          Path to the simple-ci binary (default below). Falls back
 #                    to `npm run test:coverage` / `test:e2e` if not executable.
 #   COVERAGE_* / COVERAGE_E2E_*  ratchet lcov/baseline/floor/tolerance paths.
@@ -138,6 +142,11 @@ pre-commit:
           - name: ts-test-size-cap
             glob: "*.{test,spec}.{ts,tsx,js,jsx}"
             run: '"${ORG_HOOKS}/scripts/hygiene.sh" test-size-cap {staged_files}'
+          # Opt-in: fail-on-touch bans on TSDoc tags (see profiles/ts.yml), and
+          # other repos on this profile have not been cleaned of them yet.
+          - name: ts-comment-hygiene
+            glob: "*.{ts,tsx,js,jsx,mjs,cjs}"
+            run: '[ "${TS_COMMENT_HYGIENE:-}" != 1 ] || "${ORG_HOOKS}/scripts/hygiene.sh" comment-hygiene {staged_files}'
           # Python format+lint+hygiene (glob-gated: inert in repos with no .py).
           # Host tool ruff; pyright/vulture/deptry/pytest are in tier1-static below.
           # Mirrors profiles/python.yml, except that the whole-project tools run
