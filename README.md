@@ -405,6 +405,8 @@ line, `#` comments ignored. Every entry should carry a reason.
 |---|---|---|
 | `.no-reexports-allow` | path substrings — an intentional barrel file | `check-no-reexports.mjs` |
 | `.size-cap-allow` | path substrings — a file over the 500-line production cap | `hygiene.sh size-cap` |
+| `.large-files-allow` | path substrings — a file over `LF_MAX` on purpose | `hygiene.sh large-files` |
+| `.eof-ws-allow` | path substrings — a file another program writes byte for byte | `hygiene.sh eof-ws` |
 | `.dup-types-allow` | type **names** — a name deliberately declared in more than one file | `check-duplicate-types.mjs` |
 
 `.no-jsdoc-tags-allow` exempts path substrings from the banned-TSDoc-tag check;

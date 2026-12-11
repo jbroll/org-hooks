@@ -8,12 +8,26 @@ shift || true
 
 fail=0
 
+# allowed ALLOW_FILE PATH: true when a line of ALLOW_FILE (one path substring per
+# line, '#' comments) occurs in PATH.
+allowed() {
+  [ -f "$1" ] || return 1
+  while IFS= read -r pat; do
+    pat="${pat%%#*}"; pat="$(echo "$pat" | xargs 2>/dev/null || true)"
+    [ -n "$pat" ] || continue
+    case "$2" in *"$pat"*) return 0;; esac
+  done < "$1"
+  return 1
+}
+
 case "$cmd" in
   large-files)
-    # Block accidentally-staged blobs (default 1 MiB; override LF_MAX).
+    # Block accidentally-staged blobs (default 1 MiB; override LF_MAX). A file
+    # that is large on purpose goes in .large-files-allow, with a reason.
     max="${LF_MAX:-1048576}"
     for f in "$@"; do
       [ -f "$f" ] || continue
+      allowed .large-files-allow "$f" && continue
       sz=$(wc -c <"$f" | tr -d ' ')
       if [ "$sz" -gt "$max" ]; then
         echo "  large file: $f ($sz bytes > $max)"
@@ -31,8 +45,10 @@ case "$cmd" in
     done
     ;;
   eof-ws)
+    # A file another program writes byte for byte goes in .eof-ws-allow, with a reason.
     for f in "$@"; do
       [ -f "$f" ] || continue
+      allowed .eof-ws-allow "$f" && continue
       # A PNG has neither trailing whitespace nor a final newline to speak of.
       grep -Iq . "$f" 2>/dev/null || continue
       # Trailing whitespace
@@ -59,20 +75,11 @@ case "$cmd" in
     cap="${SIZE_CAP:-500}"
     prod='(^|/)(src|bin|lib)/.*\.(ts|tsx|js|jsx|mjs|cjs|py|kt|kts)$'
     allow_file=".size-cap-allow"
-    is_allowed() {
-      [ -f "$allow_file" ] || return 1
-      while IFS= read -r pat; do
-        pat="${pat%%#*}"; pat="$(echo "$pat" | xargs 2>/dev/null || true)"
-        [ -n "$pat" ] || continue
-        case "$1" in *"$pat"*) return 0;; esac
-      done < "$allow_file"
-      return 1
-    }
     for f in "$@"; do
       [ -f "$f" ] || continue
       echo "$f" | grep -qE "$prod" || continue
       case "$f" in test/*|tests/*|*/test/*|*/tests/*|*.test.*|*.spec.*) continue;; esac
-      is_allowed "$f" && continue
+      allowed "$allow_file" "$f" && continue
       n=$(wc -l <"$f" | tr -d ' ')
       if [ "$n" -gt "$cap" ]; then
         echo "  $f: $n lines (cap $cap) — split it, or add to $allow_file with a reason"
@@ -111,18 +118,9 @@ case "$cmd" in
     # files) go one-path-substring-per-line in .no-jsdoc-tags-allow, with a reason.
     pat='^[[:space:]]*(/?\*+|//)[[:space:]]*@(example|param|returns?|typedef|type)\b'
     allow_file=".no-jsdoc-tags-allow"
-    is_allowed() {
-      [ -f "$allow_file" ] || return 1
-      while IFS= read -r p; do
-        p="${p%%#*}"; p="$(echo "$p" | xargs 2>/dev/null || true)"
-        [ -n "$p" ] || continue
-        case "$1" in *"$p"*) return 0;; esac
-      done < "$allow_file"
-      return 1
-    }
     for f in "$@"; do
       [ -f "$f" ] || continue
-      is_allowed "$f" && continue
+      allowed "$allow_file" "$f" && continue
       hits=$(grep -nE "$pat" "$f" || true)
       if [ -n "$hits" ]; then
         echo "  $f: forbidden TSDoc tag(s). TS already states @param/@returns/@type/@typedef; tests + call sites are the examples, so delete @example (narrative → docs/). Genuine cases: $allow_file."
