@@ -15,6 +15,18 @@
 # env var set here reaches lefthook itself. (Verified: the real git-hook path
 # honors LEFTHOOK_OUTPUT even though `lefthook run` does not.)
 
+# The installed git hook sources this before it looks for lefthook, and when it
+# finds none it prints one line and exits 0, so the commit goes through unchecked.
+if [ -n "${LEFTHOOK_BIN:-}" ]; then
+  if [ ! -x "$LEFTHOOK_BIN" ]; then
+    echo "lefthook: LEFTHOOK_BIN=$LEFTHOOK_BIN is not executable; the hooks cannot run" >&2
+    exit 1
+  fi
+elif ! command -v lefthook >/dev/null 2>&1; then
+  echo "lefthook: no lefthook on PATH; the hooks cannot run. Install it once: npm install -g lefthook" >&2
+  exit 1
+fi
+
 # LEFTHOOK_OUTPUT — lefthook's printed sections (its `output` config option).
 # Keep the summary tree, the failing command's output, and per-tier progress;
 # drop passing commands' verbose stdout so a real failure (e.g. a size-cap

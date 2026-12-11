@@ -606,6 +606,13 @@ node <ORG_HOOKS>/scripts/coverage-ratchet.mjs --seed \
 Per-repo JS tools (Biome/knip/dpdm/typescript) are pinned as repo
 devDependencies and invoked via `npx --no-install` — never global.
 
+lefthook is the exception: one global install runs every repo's hooks, and no
+repo lists it as a dependency, so the profiles here run on one version. `rc.sh`
+exits 1 when no `lefthook` is on PATH (or `LEFTHOOK_BIN` is set and not
+executable), because the installed git hook would otherwise print "Can't find
+lefthook in PATH" and let the commit through unchecked. Tests:
+`node --test rc.test.mjs`.
+
 ## Onboarding a repo
 
 See `examples/lefthook.stub.yml` for the step-by-step checklist. Repos
