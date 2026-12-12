@@ -1,6 +1,7 @@
 // Run with:
 //   node --test rc.test.mjs
 
+import "./scripts/clear-git-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";

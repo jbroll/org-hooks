@@ -1,6 +1,7 @@
 // Tests for coverage-union-lib.mjs (pure helpers) and coverage-union-merge.mjs
 // CLI end-to-end. Run with:  node --test scripts/coverage-union-merge.test.mjs
 
+import "./clear-git-env.mjs";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

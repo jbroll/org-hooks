@@ -1,6 +1,7 @@
 // Tests for coverage-ratchet-lib.mjs (pure helpers) and the CLI script
 // end-to-end via subprocess. Run with:  node --test scripts/coverage-ratchet.test.mjs
 
+import "./clear-git-env.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

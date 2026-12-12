@@ -569,6 +569,10 @@ and `COVERAGE_NAG=0` turns it off.
 suite with `node --test scripts/coverage-ratchet.test.mjs` (uses node:test,
 no external deps). The dispatch core and staged-filter wrapper have their own
 subprocess suites: `node --test scripts/sci-run.test.mjs scripts/ratchet-staged.test.mjs`.
+A commit hook exports `GIT_DIR` and `GIT_INDEX_FILE`, which would make the git
+calls in scratch directories act on the hooked repo. Test files that run git
+import `scripts/clear-git-env.mjs` first, which removes those variables, so the
+suite is safe to run from a hook.
 
 **Reseeding the baseline** — two modes for a full rebuild:
 

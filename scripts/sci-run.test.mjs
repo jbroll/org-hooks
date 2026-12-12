@@ -2,6 +2,7 @@
 // subprocess against a fake `sci` binary. Run with:
 //   node --test scripts/sci-run.test.mjs
 
+import "./clear-git-env.mjs";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,

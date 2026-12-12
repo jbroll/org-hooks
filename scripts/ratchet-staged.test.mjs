@@ -3,6 +3,7 @@
 // coverage-ratchet.mjs. Run with:
 //   node --test scripts/ratchet-staged.test.mjs
 
+import "./clear-git-env.mjs";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

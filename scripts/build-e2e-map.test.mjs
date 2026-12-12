@@ -1,6 +1,7 @@
 // Tests for build-e2e-map.mjs (aggregate logic + IMPACT_DIR placement regression).
 // Run with:  node --test scripts/build-e2e-map.test.mjs
 
+import "./clear-git-env.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
