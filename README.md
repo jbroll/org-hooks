@@ -28,11 +28,17 @@ here.
 | `lefthook-common.yml` | pre-commit, pre-merge-commit | secret scan (gitleaks), hygiene (large files / conflict markers / EOF), linear-history guard |
 | `lefthook-push.yml` | pre-push | language-agnostic push gates |
 | `profiles/ts.yml` | adds to pre-commit | Biome (staged) · tsc · knip · dpdm · duplicate-type scan · no-reexports · size-cap |
-| `profiles/python.yml` | adds to pre-commit | ruff format+lint+autofix (staged, re-staged) · pyright · vulture · deptry · import-linter (only if a contract exists) · size-cap · test-size-cap — all at commit, parallel, glob-gated (mirrors `ts.yml`; no pre-push) |
-| `profiles/kotlin.yml` | adds to pre-commit | ktlint format+lint+autofix (staged, re-staged) · detekt AST static analysis · size-cap · test-size-cap — all at commit, parallel, glob-gated (mirrors `ts.yml`/`python.yml`). Lint/static only — Gradle compile/test needs the SDK and belongs in the repo's own lefthook (dispatch to a build host). Java = a future `profiles/java.yml` (spotless/checkstyle), same shape. |
+| `profiles/python.yml` | adds to pre-commit | ruff format+lint+autofix (staged, re-staged) · pyright · vulture · deptry · import-linter (only if a contract exists) · size-cap · test-size-cap — all at commit, parallel, glob-gated (no pre-push) |
+| `profiles/kotlin.yml` | adds to pre-commit | ktlint format+lint+autofix (staged, re-staged) · detekt AST static analysis · size-cap · test-size-cap — all at commit, parallel, glob-gated. Lint/static only — Gradle compile/test needs the SDK and belongs in the repo's own lefthook (dispatch to a build host). Java = a future `profiles/java.yml` (spotless/checkstyle), same shape. |
 | `profiles/specs.yml` | pre-commit/post-commit | AI-Roller `air check` / artifact-drift (ai-roller only) |
 | `profiles/sci.yml` | pre-commit | simple-ci GPU dispatch for unit + e2e (flat `commands:` style) — composes `scripts/sci-run.sh` (dispatch + lcov sync) and `scripts/ratchet-staged.sh` (inline coverage ratchet) |
-| `profiles/sci-tiered.yml` | pre-commit, pre-merge-commit | **self-contained** tiered fail-fast gate — the TS, Python and Kotlin packs inlined and glob-gated (25 static + 1 GPU); pull ONLY this file with ZERO consumer pre-commit overrides |
+| `profiles/sci-tiered.yml` | pre-commit, pre-merge-commit | **self-contained** tiered fail-fast gate — the base hygiene checks and every TS, Python and Kotlin check, glob-gated, in two local tiers ahead of the GPU tier; pull ONLY this file with ZERO consumer pre-commit overrides |
+
+`profiles/ts.yml`, `profiles/python.yml`, `profiles/kotlin.yml` and the language
+checks inside `profiles/sci-tiered.yml` are generated from one list,
+`profiles/checks.mjs`. To add or change a check, edit that list, run
+`node scripts/build-profiles.mjs`, and commit the list and the regenerated
+profiles together. See [Profile checks](docs/user-manual.md#profile-checks).
 
 ## `land`
 
@@ -76,18 +82,23 @@ shared base:
 
 A repo that wants a two-tier, fail-fast pre-commit dispatches static checks
 first and only runs the expensive GPU test jobs if every static check passed.
-It carries the TypeScript, Python and Kotlin packs inlined and glob-gated, so a
-polyglot repo gets each language's checks on the commits that touch it, and a
-single-language repo pays nothing for the other two.
+It holds the TypeScript, Python and Kotlin checks, generated from the same list
+as the flat profiles and glob-gated, so a polyglot repo gets each language's
+checks on the commits that touch it, and a single-language repo pays nothing for
+the other two.
 This profile is **self-contained**: a consumer pulls ONLY `profiles/sci-tiered.yml`
 (not `lefthook-common.yml` / `profiles/ts.yml` / `profiles/sci.yml`) and declares
 NO `pre-commit:` block of its own — its `lefthook.yml` is just `remotes:` + `rc:`.
 
-Why zero overrides: lefthook 2.1.6 cross-config merge is unsafe for this shape —
-a consumer `pre-commit:` block drops the remote's top-level `piped: true` (killing
-fail-fast), and nested-job overrides don't deep-merge. With nothing to merge, the
-tier tree and `piped: true` are used verbatim. Tunables are env vars (sourced from
-the consumer's `rc:`), never config overrides:
+Why zero overrides: a consumer cannot change a check inside a tier. Measured on
+lefthook 2.3.2, a consumer job named like a nested job in the profile is not
+merged into it. It becomes a new top-level job: with no `run` it fails with
+"either `run`,`script`, or `group` must be provided for a job" and every tier is
+skipped, and with a `run` it runs as well as the nested job. A consumer
+`pre-commit:` block does keep the profile's `piped: true`, and a hook may hold
+both `commands:` and `jobs:`; neither helps a repo skip or replace a check. So
+the profile holds every check, a repo that must skip or replace one stays on the
+flat profiles, and tunables are env vars (sourced from the consumer's `rc:`):
 
 | Env var | Default | Purpose |
 |---|---|---|
@@ -410,8 +421,8 @@ line, `#` comments ignored. Every entry should carry a reason.
 | `.eof-ws-allow` | path substrings — a file another program writes byte for byte | `hygiene.sh eof-ws` |
 | `.dup-types-allow` | type **names** — a name deliberately declared in more than one file | `check-duplicate-types.mjs` |
 
-`.no-jsdoc-tags-allow` exempts path substrings from the banned-TSDoc-tag check;
-`sci-tiered.yml` does not run that check.
+`.no-jsdoc-tags-allow` exempts path substrings from the banned-TSDoc-tag check,
+which `sci-tiered.yml` runs only when `TS_COMMENT_HYGIENE=1`.
 
 ### Adoption checklist
 

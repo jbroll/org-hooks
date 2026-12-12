@@ -1,27 +1,22 @@
-# Tiered, fail-fast pre-commit gate — ZERO consumer overrides.
+# Tiered, fail-fast pre-commit gate. A consumer lists only this file under
+# remotes: configs and has no pre-commit block of its own: its lefthook.yml is
+# `remotes:` + `rc:`. Settings are the env vars below, exported from the rc: file.
 #
-# A consumer pulls ONLY this one file in remotes:.configs and adds NO
-# pre-commit block of its own. Everything — every static check, the GPU
-# dispatch, the coverage ratchet, the globs, the CI queue name — is defined
-# here. The consumer's lefthook.yml is just `remotes:` + `rc:`.
+# The language checks between the "BEGIN generated checks" and "END generated
+# checks" markers are written by scripts/build-profiles.mjs from
+# profiles/checks.mjs, the list the flat profiles are written from too. Edit
+# that list, not those lines. Everything else here is written by hand.
 #
-# ── WHY ZERO OVERRIDES (and why this file is self-contained) ──────────────────
-#   Cross-config merge in lefthook 2.1.6 is treacherous and was the source of
-#   every prior breakage. Verified facts:
-#     • A hook can't mix `commands:` and `jobs:` — if both appear, commands win
-#       and jobs are ignored. Tiering REQUIRES `jobs:`, so EVERY check is a job.
-#     • A top-level `jobs:` list runs sequentially but is NOT fail-fast — a
-#       failed job does not stop the next. Neither does `parallel: false`.
-#       The ONLY setting that stops on first failure is `piped: true`.
-#     • When a consumer adds its own `pre-commit:` block, lefthook DROPS the
-#       remote hook's top-level `piped: true` — silently killing fail-fast.
-#     • A consumer override does NOT deep-merge into a remote nested job's
-#       run/glob; and a second override layer leaks nested jobs to the top
-#       level and breaks gating.
-#   The robust fix for ALL of the above is to have NOTHING to merge: the
-#   consumer declares no pre-commit jobs, so `piped: true` and the tier tree
-#   below are used verbatim. Tunable bits are exposed as ENV VARS (read at run
-#   time, sourced from the consumer's rc:) instead of config overrides.
+# ── WHY NO CONSUMER OVERRIDES (measured on lefthook 2.3.2) ────────────────────
+#   A consumer cannot change a check inside a tier. A consumer job named like a
+#   nested job here is not merged into it: it becomes a new top-level job. With
+#   no `run` of its own it fails ("either `run`,`script`, or `group` must be
+#   provided for a job") and every tier is skipped. With a `run` it runs as well
+#   as the nested job, not in place of it. So this file holds every check, and
+#   a repo that must skip or replace one stays on the flat profiles.
+#
+#   Fail-fast is `piped: true`: without it a failed job does not stop the next.
+#   A consumer pre-commit block does not remove it.
 #
 # ── STRUCTURE ─────────────────────────────────────────────────────────────────
 #   pre-commit (piped: true)
@@ -72,15 +67,13 @@
 #   LEFTHOOK_OUTPUT  lefthook's printed sections. Defaulted to
 #                    "summary,failure,execution_info" by rc.sh (sourced from the
 #                    consumer rc:) so passing commands stay quiet and a failure
-#                    isn't buried. CANNOT be set here — lefthook 2.1.x doesn't
-#                    merge top-level `output` from a remote config; it must come
-#                    from the rc env. A repo overrides by exporting its own
+#                    isn't buried. A repo overrides by exporting its own
 #                    before `. "$ORG_HOOKS/rc.sh"`.
 #
 # Required npm scripts in the consumer: type-check, knip, and (for the sci
 # fallback path) test:coverage, test:e2e.
 #
-# All three language packs are folded in and glob-gated, so a repo gets the
+# The checks of all three languages are here and glob-gated, so a repo gets the
 # checks for the languages it actually has. Host tools: gitleaks, biome (npx),
 # ruff, uv, ktlint, detekt. pyright and pytest run from the Python project's own
 # env (`uv run`), not an isolated `uv tool run`, so third-party imports
@@ -91,7 +84,7 @@
 
 pre-commit:
   # Fail-fast across tiers: any tier1 failure breaks the pipe → tier2 skipped.
-  # This is the ONLY mechanism that gates tier2 behind tier1 (verified 2.1.6).
+  # This is the ONLY mechanism that gates tier2 behind tier1 (verified 2.3.2).
   piped: true
   jobs:
     # ── Tier 0 — staged-tree gate. The GPU test job rsyncs the WORKING TREE,

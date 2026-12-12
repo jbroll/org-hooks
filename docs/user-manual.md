@@ -88,3 +88,43 @@ through `file:` dependencies.
 |---|---|
 | 0 | landed, pushed, and `post-land` (if any) passed |
 | 1 | refused before landing, or landed but the push or `post-land` failed; the output says which |
+
+## Profile checks
+
+`profiles/checks.mjs` lists every TypeScript, Python and Kotlin check once.
+`scripts/build-profiles.mjs` writes four files from it:
+
+| File | Generated part |
+|---|---|
+| `profiles/ts.yml`, `profiles/python.yml`, `profiles/kotlin.yml` | the whole file; the header comment comes from `packs` in the list |
+| `profiles/sci-tiered.yml` | the job lists between `# BEGIN generated checks: instant` / `# END generated checks: instant` and the same pair for `static`. The header, the base hygiene jobs, the tier structure and tier 2 are written by hand. |
+
+```
+node scripts/build-profiles.mjs           # rewrite the files that differ
+node scripts/build-profiles.mjs --check   # write nothing; exit 1 naming each file that differs
+```
+
+To add or change a check: edit `profiles/checks.mjs`, run
+`node scripts/build-profiles.mjs`, and commit the list and the regenerated
+profiles in one commit. `scripts/build-profiles.test.mjs` runs `--check`, and this
+repo's pre-commit hook runs the tests, so a hand edit to a generated part, or a
+list edit without regenerating, cannot be committed.
+
+### A check's keys
+
+| Key | Meaning |
+|---|---|
+| `name` | the command name in the flat profile and the job name in the tiered one |
+| `lang` | `ts`, `py` or `kt`: which flat profile the check goes in |
+| `tier` | `instant` or `static`: which local tier of `sci-tiered.yml` it goes in. Checks keep the list's order. |
+| `glob`, `run`, `stage_fixed` | written to lefthook as they are |
+| `comment` | lines written above the check |
+| `flat`, `tiered` | the keys that differ between the two families. A key under one must be under the other and not at the top level. `comment` is the exception: a family's comment lines follow the shared ones. |
+| `only` | `flat` or `tiered`, for a check that one family does not have |
+
+`run` takes three shapes. A one-line string is written quoted. An array is written
+as a folded block, which lefthook reads as the lines joined by single spaces. A
+string holding newlines is written as a literal block and must end with one
+newline. The generator stops on a key it does not know, so a check that needs
+another lefthook key such as `env` or `exclude` needs the generator taught to
+write it first.

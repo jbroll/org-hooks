@@ -51,6 +51,35 @@ and when is in the git log.
   failing both would make a routine refactor unpassable. A loud warning naming the affected
   files is preferable to a failure.
 
+## Profiles
+
+- **Seven consumers cannot move to the tiered profile.** checklist, drop-notes,
+  jbr-jazz, rowboat, rosa-house and sticky, plus rosa-house-signup when it exists
+  as a worktree, stay on the flat `profiles/ts.yml` because they skip or replace
+  checks through lefthook overrides, which `profiles/sci-tiered.yml` cannot accept
+  (README, "Why zero overrides"). Five of them skip `ts-jazz-waist`, two replace
+  checks only to point them at `packages`, and four add a repo check such as
+  `schema-lock`. Moving them needs per-repo settings the profile reads from the
+  environment, a skip list and extra checks per tier, in place of lefthook
+  overrides.
+
+- **Two consumers are pinned and get no changes made here.** jscad-ai-studio is
+  pinned to v0.7.24 and ci-selftest to v0.7.26. ci-selftest's rc file also does
+  not source `rc.sh`.
+
+- **`rc.sh` gives a stale reason for setting `LEFTHOOK_OUTPUT` in the
+  environment.** Its header says lefthook does not merge a top-level `output:`
+  from a remote config. On 2.3.2 it does: a remote profile's `output: [summary]`
+  took effect in a consumer, both under `lefthook run` and from the installed
+  hook. Either move the default into the profiles or correct the comment.
+
+- **`ts-comment-hygiene` is still opt-in in the tiered profile.** It runs only
+  when `TS_COMMENT_HYGIENE=1`, the one check whose flat and tiered forms differ
+  for a reason other than where the sources live. KinoQ (1 tracked file), rkr-blog
+  (2) and wicketmap (1) still hold banned tags. Once they are clean, give the
+  check one `run` in `profiles/checks.mjs` and delete the variable from the
+  profile header and the README.
+
 ## Consumers
 
 - **Rowboat's `ci/test` header claims a pre-push wiring that does not exist.**
