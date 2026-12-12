@@ -203,11 +203,7 @@ export const checks = [
       ".no-jsdoc-tags-allow.",
     ],
     glob: "*.{ts,tsx,js,jsx,mjs,cjs}",
-    flat: { run: hygiene("comment-hygiene") },
-    tiered: {
-      comment: ["", "Opt-in here: other repos on this profile have not been cleaned of the tags yet."],
-      run: `[ "\${TS_COMMENT_HYGIENE:-}" != 1 ] || ${hygiene("comment-hygiene")}`,
-    },
+    run: hygiene("comment-hygiene"),
   },
   {
     name: "ts-typecheck",

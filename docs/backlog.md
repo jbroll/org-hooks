@@ -73,13 +73,6 @@ and when is in the git log.
   took effect in a consumer, both under `lefthook run` and from the installed
   hook. Either move the default into the profiles or correct the comment.
 
-- **`ts-comment-hygiene` is still opt-in in the tiered profile.** It runs only
-  when `TS_COMMENT_HYGIENE=1`, the one check whose flat and tiered forms differ
-  for a reason other than where the sources live. KinoQ (1 tracked file), rkr-blog
-  (2) and wicketmap (1) still hold banned tags. Once they are clean, give the
-  check one `run` in `profiles/checks.mjs` and delete the variable from the
-  profile header and the README.
-
 ## Consumers
 
 - **Rowboat's `ci/test` header claims a pre-push wiring that does not exist.**

@@ -107,7 +107,6 @@ flat profiles, and tunables are env vars (sourced from the consumer's `rc:`):
 | `TS_SCAN_ROOTS` | `src packages/*/src backend/src` | source roots for the whole-project TS scanners (dup-types, no-reexports, jazz-waist) and dpdm entries; nonexistent roots are dropped. A monorepo with more roots exports e.g. `src packages/*/src apps/*/src file-format/*/src` |
 | `COVERAGE_ROOTS` | `packages` | workspace roots keeping their `<root>/...` identity in lcov paths instead of collapsing into `src/` (identity loss + cross-root collisions). Repeatable `--roots` under the hood |
 | `COVERAGE_RATCHET_GLOB` | `^(src\|packages)/.*\.(ts\|tsx\|js\|jsx\|mjs\|cjs)$` | ERE selecting which staged files the union ratchet gates; widen to match `COVERAGE_ROOTS` |
-| `TS_COMMENT_HYGIENE` | unset | set to `1` to run `ts-comment-hygiene`, which bans the TSDoc tags `@example`, `@param`, `@returns`, `@type` and `@typedef` in staged TS/JS files (allow file `.no-jsdoc-tags-allow`). Off by default because repos on this profile have not been cleaned of them |
 | `SCI_WT` | derived | CI queue name; **not needed** — derived from the git common dir so all worktrees of a repo resolve to the repo dir name |
 | `SCI_BIN` | `/home/john/src/simple-ci/sci` | simple-ci binary; falls back to `npm run test:coverage`/`test:e2e` if absent |
 | `COVERAGE_E2E_BASELINE_LCOV` | `coverage/e2e-fullrun/lcov.info` | local path the persisted full-run e2e lcov is fetched to and fed to the union merge as `--e2e-baseline` (full-e2e carry-forward, below) |
@@ -422,7 +421,7 @@ line, `#` comments ignored. Every entry should carry a reason.
 | `.dup-types-allow` | type **names** — a name deliberately declared in more than one file | `check-duplicate-types.mjs` |
 
 `.no-jsdoc-tags-allow` exempts path substrings from the banned-TSDoc-tag check,
-which `sci-tiered.yml` runs only when `TS_COMMENT_HYGIENE=1`.
+`ts-comment-hygiene`, which every profile runs.
 
 ### Adoption checklist
 
