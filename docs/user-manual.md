@@ -31,6 +31,10 @@ the repo is refused.
    - the main checkout has no uncommitted changes to tracked files
    - `BRANCH` is checked out in a worktree or the main checkout, and that directory exists
    - that worktree has no uncommitted changes to tracked files
+   - the hooks can run: the worktree has a `lefthook.yml`, `lefthook` is on PATH (or
+     `LEFTHOOK_BIN` names an executable), and the repo's `pre-commit` hook is the one
+     `lefthook install` writes. A clone where `lefthook install` was never run commits
+     unchecked, and this is the only place that catches it.
    - `BRANCH` has commits ahead of `main`
    - `BRANCH` is rebased onto the current `main` (its merge base is `main`'s head). If it is
      behind, `land` runs `git rebase main` in the worktree. A conflict stops the land with `main`

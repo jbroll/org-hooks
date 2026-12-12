@@ -84,6 +84,27 @@ if ! git -C "$worktree_dir" diff --quiet HEAD 2>/dev/null; then
   exit 1
 fi
 
+# A clone with no hook installed commits unchecked, and nothing else notices.
+if [ ! -f "$worktree_dir/lefthook.yml" ]; then
+  echo "error: '$branch' has no lefthook.yml; land only lands repos gated by org-hooks" >&2
+  exit 1
+fi
+if [ -n "${LEFTHOOK_BIN:-}" ]; then
+  if [ ! -x "$LEFTHOOK_BIN" ]; then
+    echo "error: LEFTHOOK_BIN=$LEFTHOOK_BIN is not executable; the hooks cannot run" >&2
+    exit 1
+  fi
+elif ! command -v lefthook >/dev/null 2>&1; then
+  echo "error: no lefthook on PATH; the hooks cannot run. Install it once: npm install -g lefthook" >&2
+  exit 1
+fi
+pre_commit="$(git -C "$MAIN_REPO" rev-parse --path-format=absolute --git-path hooks/pre-commit)"
+if [ ! -x "$pre_commit" ] || ! grep -q lefthook "$pre_commit"; then
+  echo "error: lefthook's pre-commit hook is not installed at $pre_commit" >&2
+  echo "  run: ( cd '$MAIN_REPO' && lefthook install )" >&2
+  exit 1
+fi
+
 ahead="$(git -C "$MAIN_REPO" rev-list --count "main..$branch" 2>/dev/null)" || {
   echo "error: branch '$branch' does not exist" >&2
   exit 1

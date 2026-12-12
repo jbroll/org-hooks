@@ -48,6 +48,8 @@ function fixture(t) {
   git(tmp, "init", "-q", "--bare", "-b", "main", origin);
   git(main, "init", "-q", "-b", "main");
   writeFileSync(join(main, "README"), "base\n");
+  writeFileSync(join(main, "lefthook.yml"), "pre-commit:\n");
+  hook(join(main, ".git/hooks/pre-commit"), "# stands in for lefthook's generated hook");
   git(main, "add", ".");
   git(main, "commit", "-q", "-m", "base");
   git(main, "remote", "add", "origin", origin);
@@ -60,7 +62,11 @@ function fixture(t) {
     git(dir, "commit", "-q", "-m", `edit ${file}`);
   };
   const land = (args = ["wt/1"], { cwd = wt, env = {} } = {}) =>
-    spawnSync("sh", [LAND, ...args], { cwd, env: { ...baseEnv(), ...env }, encoding: "utf8" });
+    spawnSync("sh", [LAND, ...args], {
+      cwd,
+      env: { ...baseEnv(), LEFTHOOK_BIN: process.execPath, ...env },
+      encoding: "utf8",
+    });
   return { tmp, origin, main, wt, commit, land };
 }
 
@@ -138,6 +144,45 @@ test("refuses a dirty worktree", (t) => {
   const r = f.land();
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /worktree .* has uncommitted changes/);
+});
+
+test("refuses a branch with no lefthook.yml", (t) => {
+  const f = fixture(t);
+  git(f.wt, "rm", "-q", "lefthook.yml");
+  git(f.wt, "commit", "-q", "-m", "drop the hook config");
+  const before = git(f.main, "rev-parse", "main");
+  const r = f.land();
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /no lefthook\.yml/);
+  assert.equal(git(f.main, "rev-parse", "main"), before);
+});
+
+test("refuses when no pre-commit hook is installed", (t) => {
+  const f = fixture(t);
+  f.commit("a.txt", "a\n");
+  rmSync(join(f.main, ".git/hooks/pre-commit"));
+  const before = git(f.main, "rev-parse", "main");
+  const r = f.land();
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /pre-commit hook is not installed.*lefthook install/s);
+  assert.equal(git(f.main, "rev-parse", "main"), before);
+});
+
+test("refuses a pre-commit hook that is not lefthook's", (t) => {
+  const f = fixture(t);
+  f.commit("a.txt", "a\n");
+  hook(join(f.main, ".git/hooks/pre-commit"), "exit 0");
+  const r = f.land();
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /pre-commit hook is not installed/);
+});
+
+test("refuses when lefthook cannot be found", (t) => {
+  const f = fixture(t);
+  f.commit("a.txt", "a\n");
+  const r = f.land(["wt/1"], { env: { LEFTHOOK_BIN: "", PATH: "/usr/bin:/bin" } });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /no lefthook on PATH/);
 });
 
 test("rebases a branch behind main, then lands it", (t) => {
