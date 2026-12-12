@@ -60,3 +60,18 @@ test("size-cap still honors .size-cap-allow", () => {
   assert.equal(run(dir, "size-cap", "src/long.ts").status, 0);
   assert.equal(run(dir, "size-cap", "src/also.ts").status, 1);
 });
+
+test("comment-hygiene with an allow file passes a clean file and still fails a tagged one", () => {
+  const dir = scratch({
+    "src/sw.js": "/** @param {string} p */\nexport const f = (p) => p;\n",
+    "src/clean.ts": "export const a = 1;\n",
+    "src/tagged.ts": "/** @returns one */\nexport const b = () => 1;\n",
+    ".no-jsdoc-tags-allow": "src/sw.js  # typed through JSDoc\n",
+  });
+  const ok = run(dir, "comment-hygiene", "src/sw.js", "src/clean.ts");
+  assert.equal(ok.status, 0, ok.stdout);
+  const r = run(dir, "comment-hygiene", "src/sw.js", "src/clean.ts", "src/tagged.ts");
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /src\/tagged\.ts/);
+  assert.doesNotMatch(r.stdout, /src\/(sw\.js|clean\.ts)/);
+});

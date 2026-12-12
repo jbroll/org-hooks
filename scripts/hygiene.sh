@@ -11,6 +11,8 @@ fail=0
 # allowed ALLOW_FILE PATH: true when a line of ALLOW_FILE (one path substring per
 # line, '#' comments) occurs in PATH.
 allowed() {
+  # comment-hygiene keeps its regex in a global of the same name.
+  local pat
   [ -f "$1" ] || return 1
   while IFS= read -r pat; do
     pat="${pat%%#*}"; pat="$(echo "$pat" | xargs 2>/dev/null || true)"
