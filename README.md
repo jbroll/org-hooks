@@ -51,6 +51,9 @@ out in a worktree or in the main checkout itself, resets the worktree to it, pus
 ln -s ~/src/org-hooks/bin/land ~/bin/land
 ```
 
+It lands a repo that has a `lefthook.yml` with its hook installed, or one that carries a
+`land-ungated` file on `main` saying why it has no hooks, and refuses a repo with neither.
+
 Behavior, checks, and the hook contract: [docs/user-manual.md](docs/user-manual.md).
 Tests: `node --test bin/land.test.mjs`.
 

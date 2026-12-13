@@ -38,7 +38,7 @@ function git(cwd, ...args) {
 }
 
 /** main checkout + bare origin + worktree wt/1, removed after the test. */
-function fixture(t) {
+function fixture(t, { ungated } = {}) {
   const tmp = realpathSync(mkdtempSync(join(tmpdir(), "land-")));
   t.after(() => rmSync(tmp, { recursive: true, force: true }));
   const origin = join(tmp, "origin.git");
@@ -48,8 +48,12 @@ function fixture(t) {
   git(tmp, "init", "-q", "--bare", "-b", "main", origin);
   git(main, "init", "-q", "-b", "main");
   writeFileSync(join(main, "README"), "base\n");
-  writeFileSync(join(main, "lefthook.yml"), "pre-commit:\n");
-  hook(join(main, ".git/hooks/pre-commit"), "# stands in for lefthook's generated hook");
+  if (ungated === undefined) {
+    writeFileSync(join(main, "lefthook.yml"), "pre-commit:\n");
+    hook(join(main, ".git/hooks/pre-commit"), "# stands in for lefthook's generated hook");
+  } else {
+    writeFileSync(join(main, "land-ungated"), ungated);
+  }
   git(main, "add", ".");
   git(main, "commit", "-q", "-m", "base");
   git(main, "remote", "add", "origin", origin);
@@ -153,8 +157,59 @@ test("refuses a branch with no lefthook.yml", (t) => {
   const before = git(f.main, "rev-parse", "main");
   const r = f.land();
   assert.notEqual(r.status, 0);
-  assert.match(r.stderr, /no lefthook\.yml/);
+  assert.match(r.stderr, /no lefthook\.yml and no land-ungated/);
   assert.equal(git(f.main, "rev-parse", "main"), before);
+});
+
+const NO_LEFTHOOK = { env: { LEFTHOOK_BIN: "", PATH: "/usr/bin:/bin" } };
+
+test("lands an ungated repo with no lefthook and no hook, and says why", (t) => {
+  const f = fixture(t, { ungated: "Tcl only, no hooks wanted\nmore detail\n" });
+  f.commit("a.txt", "a\n");
+  const r = f.land(["wt/1"], NO_LEFTHOOK);
+  assert.equal(r.status, 0, out(r));
+  assert.match(r.stdout, /landing ungated: Tcl only, no hooks wanted\n/);
+  assert.equal(git(f.origin, "rev-parse", "main"), git(f.wt, "rev-parse", "HEAD"));
+});
+
+test("refuses a land-ungated with no reason on its first line", (t) => {
+  const f = fixture(t, { ungated: "\n" });
+  f.commit("a.txt", "a\n");
+  const r = f.land(["wt/1"], NO_LEFTHOOK);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /land-ungated has no reason/);
+});
+
+test("refuses a branch that opts itself out when main is gated", (t) => {
+  const f = fixture(t);
+  git(f.wt, "rm", "-q", "lefthook.yml");
+  f.commit("land-ungated", "skip the hooks\n");
+  const before = git(f.main, "rev-parse", "main");
+  const r = f.land();
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /land-ungated is not on main/);
+  assert.equal(git(f.main, "rev-parse", "main"), before);
+});
+
+test("refuses a branch holding both lefthook.yml and land-ungated", (t) => {
+  const f = fixture(t, { ungated: "no hooks\n" });
+  f.commit("lefthook.yml", "pre-commit:\n");
+  const r = f.land(["wt/1"], NO_LEFTHOOK);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /both lefthook\.yml and land-ungated/);
+});
+
+test("a branch that adopts hooks in an ungated repo is held to the gated checks", (t) => {
+  const f = fixture(t, { ungated: "no hooks\n" });
+  git(f.wt, "rm", "-q", "land-ungated");
+  f.commit("lefthook.yml", "pre-commit:\n");
+  const refused = f.land();
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stderr, /pre-commit hook is not installed/);
+  hook(join(f.main, ".git/hooks/pre-commit"), "# stands in for lefthook's generated hook");
+  const r = f.land();
+  assert.equal(r.status, 0, out(r));
+  assert.doesNotMatch(r.stdout, /landing ungated/);
 });
 
 test("refuses when no pre-commit hook is installed", (t) => {

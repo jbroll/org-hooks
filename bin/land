@@ -84,25 +84,49 @@ if ! git -C "$worktree_dir" diff --quiet HEAD 2>/dev/null; then
   exit 1
 fi
 
-# A clone with no hook installed commits unchecked, and nothing else notices.
-if [ ! -f "$worktree_dir/lefthook.yml" ]; then
-  echo "error: '$branch' has no lefthook.yml; land only lands repos gated by org-hooks" >&2
+has_hooks=0
+has_marker=0
+[ -f "$worktree_dir/lefthook.yml" ] && has_hooks=1
+[ -f "$worktree_dir/land-ungated" ] && has_marker=1
+
+if [ "$has_hooks" = 1 ] && [ "$has_marker" = 1 ]; then
+  echo "error: '$branch' has both lefthook.yml and land-ungated; keep one" >&2
   exit 1
-fi
-if [ -n "${LEFTHOOK_BIN:-}" ]; then
-  if [ ! -x "$LEFTHOOK_BIN" ]; then
-    echo "error: LEFTHOOK_BIN=$LEFTHOOK_BIN is not executable; the hooks cannot run" >&2
+elif [ "$has_hooks" = 0 ] && [ "$has_marker" = 0 ]; then
+  echo "error: '$branch' has no lefthook.yml and no land-ungated" >&2
+  echo "  gate the repo with org-hooks (examples/lefthook.stub.yml), or" >&2
+  echo "  commit a land-ungated file to main whose first line says why it has no hooks" >&2
+  exit 1
+elif [ "$has_marker" = 1 ]; then
+  # Read from main, so a branch cannot opt itself out of a gated repo.
+  if ! git -C "$MAIN_REPO" cat-file -e main:land-ungated 2>/dev/null; then
+    echo "error: land-ungated is not on main; '$branch' cannot opt the repo out of its hooks" >&2
+    echo "  commit land-ungated to main directly, then land" >&2
     exit 1
   fi
-elif ! command -v lefthook >/dev/null 2>&1; then
-  echo "error: no lefthook on PATH; the hooks cannot run. Install it once: npm install -g lefthook" >&2
-  exit 1
-fi
-pre_commit="$(git -C "$MAIN_REPO" rev-parse --path-format=absolute --git-path hooks/pre-commit)"
-if [ ! -x "$pre_commit" ] || ! grep -q lefthook "$pre_commit"; then
-  echo "error: lefthook's pre-commit hook is not installed at $pre_commit" >&2
-  echo "  run: ( cd '$MAIN_REPO' && lefthook install )" >&2
-  exit 1
+  ungated_reason="$(git -C "$MAIN_REPO" show main:land-ungated | head -n 1)"
+  if [ -z "$ungated_reason" ]; then
+    echo "error: land-ungated has no reason on its first line" >&2
+    exit 1
+  fi
+  echo "landing ungated: $ungated_reason"
+else
+  # A clone with no hook installed commits unchecked, and nothing else notices.
+  if [ -n "${LEFTHOOK_BIN:-}" ]; then
+    if [ ! -x "$LEFTHOOK_BIN" ]; then
+      echo "error: LEFTHOOK_BIN=$LEFTHOOK_BIN is not executable; the hooks cannot run" >&2
+      exit 1
+    fi
+  elif ! command -v lefthook >/dev/null 2>&1; then
+    echo "error: no lefthook on PATH; the hooks cannot run. Install it once: npm install -g lefthook" >&2
+    exit 1
+  fi
+  pre_commit="$(git -C "$MAIN_REPO" rev-parse --path-format=absolute --git-path hooks/pre-commit)"
+  if [ ! -x "$pre_commit" ] || ! grep -q lefthook "$pre_commit"; then
+    echo "error: lefthook's pre-commit hook is not installed at $pre_commit" >&2
+    echo "  run: ( cd '$MAIN_REPO' && lefthook install )" >&2
+    exit 1
+  fi
 fi
 
 ahead="$(git -C "$MAIN_REPO" rev-list --count "main..$branch" 2>/dev/null)" || {

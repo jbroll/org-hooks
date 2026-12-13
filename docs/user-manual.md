@@ -31,10 +31,8 @@ the repo is refused.
    - the main checkout has no uncommitted changes to tracked files
    - `BRANCH` is checked out in a worktree or the main checkout, and that directory exists
    - that worktree has no uncommitted changes to tracked files
-   - the hooks can run: the worktree has a `lefthook.yml`, `lefthook` is on PATH (or
-     `LEFTHOOK_BIN` names an executable), and the repo's `pre-commit` hook is the one
-     `lefthook install` writes. A clone where `lefthook install` was never run commits
-     unchecked, and this is the only place that catches it.
+   - the repo is gated or has opted out, as described under
+     [Gated and ungated repos](#gated-and-ungated-repos)
    - `BRANCH` has commits ahead of `main`
    - `BRANCH` is rebased onto the current `main` (its merge base is `main`'s head). If it is
      behind, `land` runs `git rebase main` in the worktree. A conflict stops the land with `main`
@@ -61,6 +59,34 @@ re-run and makes `land` exit 1, but nothing is rolled back.
 exports them, and a `land` started from one would otherwise act on the hooked repo.
 
 `land` runs no tests. Verify the branch before landing.
+
+### Gated and ungated repos
+
+`land` looks at two files in the root of `BRANCH`'s worktree.
+
+| `lefthook.yml` | `land-ungated` | Result |
+|---|---|---|
+| yes | no | Gated. `lefthook` must be on PATH (or `LEFTHOOK_BIN` must name an executable), and the repo's `pre-commit` hook must be the one `lefthook install` writes. A clone where `lefthook install` was never run commits unchecked, and this is the only place that catches it. |
+| no | yes | Ungated. The lefthook checks are skipped and `land` prints `landing ungated: <reason>`. Every other step runs. |
+| no | no | Refused. A repo that should be gated but was never set up looks like this. |
+| yes | yes | Refused. Keep one. |
+
+`land-ungated` is a plain text file whose first line says why the repo has no hooks. An empty
+first line is refused.
+
+The opt-out counts only when `land-ungated` is also on `main`. A branch that adds the file to a
+gated repo is refused, so a branch cannot remove the gate it is about to pass through. To opt a
+repo out, commit `land-ungated` to `main` directly, once:
+
+```sh
+echo "Tcl only, no org-hooks profile applies" > land-ungated
+git add land-ungated
+git commit -m "Mark the repo as landing without hooks"
+git push origin main
+```
+
+To gate an ungated repo later, land a branch that deletes `land-ungated` and adds `lefthook.yml`,
+after running `lefthook install`. That branch is held to the gated checks.
 
 ### Hooks
 
