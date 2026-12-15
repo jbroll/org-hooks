@@ -10,7 +10,7 @@ set -euo pipefail
 cd "$WORKTREE"
 
 # Kill the entire process group on exit so Playwright's webServer (Vite) doesn't
-# survive as an orphan holding port 4310/5199 when fail-fast kills the job.
+# survive as an orphan holding its port when fail-fast kills the job.
 trap 'kill -- -$$ 2>/dev/null || true' EXIT INT TERM
 
 export CI=true

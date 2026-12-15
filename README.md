@@ -114,6 +114,12 @@ flat profiles, and tunables are env vars (sourced from the consumer's `rc:`):
 | `SCI_BIN` | `/home/john/src/simple-ci/sci` | simple-ci binary; falls back to `npm run test:coverage`/`test:e2e` if absent |
 | `COVERAGE_E2E_BASELINE_LCOV` | `coverage/e2e-fullrun/lcov.info` | local path the persisted full-run e2e lcov is fetched to and fed to the union merge as `--e2e-baseline` (full-e2e carry-forward, below) |
 
+**Running the gate outside a commit.** Use `git hook run pre-commit -- --all-files`,
+with `--job <name>` for a single check. `lefthook run pre-commit` does not source the
+`rc:` file, so the variables above are unset and, for example, `ts-circular` fails with
+"No entry files were matched" in a repo whose source is not in `src/`. The coverage
+ratchet and `ci/.changed-files` still read the staged files only.
+
 **Python projects in a subdirectory.** pyright, pytest and deptry resolve config,
 dependencies and import roots from the directory they start in, which in a
 polyglot repo is not the repo root. `scripts/py-run.sh` maps each staged file to
@@ -191,10 +197,11 @@ files under `ci/`. Copy them from `examples/ci/`.
 
 The three shims must be `chmod +x`. `ci-rsync.sh` rejects the push outright if
 `ci/test` or `ci/e2e` is not executable in the job worktree. `ci/before-test-push` is
-weaker: tier 2 runs it as `[ -x ci/before-test-push ] && ci/before-test-push`, so a
-missing or non-executable one is skipped without a word, and a failing one does not
-abort the job — either way both jobs run against whatever manifest is already on
-disk.
+optional: a missing or non-executable one is skipped without a word, and both jobs run
+against whatever manifest is already on disk. One that exits nonzero fails the commit
+before anything is dispatched, so a repo can also run a local check there.
+
+Tier 2 runs for staged code, config and `ci/` files, the extensionless shims included.
 
 `ci/setup.sh` is sourced with `.`, never executed: it must be POSIX `sh`, must not
 `exit` on a success path, and must not end on a statement that returns non-zero (the

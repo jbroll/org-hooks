@@ -276,11 +276,13 @@ pre-commit:
               - "{src,packages,apps,file-format,backend,scripts,ci}/**/*.{ts,tsx,js,jsx,mjs,cjs,json,css}"
               - "*.{ts,tsx,js,jsx,mjs,cjs,json}"
               - "{host-bridge,android-bridge}/**"
+              # ci/test and its siblings have no extension.
+              - "ci/**"
             run: |
               SCI=${SCI_BIN:-/home/john/src/simple-ci/sci}
               WT=${SCI_WT:-$(basename "$(cd "$(dirname "$(git rev-parse --git-common-dir)")" && pwd)")}
               if test -x "$SCI"; then
-                [ -x ci/before-test-push ] && ci/before-test-push
+                if [ -x ci/before-test-push ]; then ci/before-test-push || exit 1; fi
                 job_u=$("$SCI" push "${WT}/ci/test") || exit 1
                 echo "  unit queued ($job_u)"
                 job_e=$("$SCI" push "${WT}/ci/e2e") || exit 1
