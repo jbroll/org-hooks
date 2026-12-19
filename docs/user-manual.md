@@ -15,7 +15,7 @@ The main checkout is the parent of the repo's common git dir (`git rev-parse --g
 so every worktree of a repo lands into the same place.
 
 `BRANCH` may be checked out in the main checkout itself. `land` then rebases it there, switches
-the main checkout to `main` before the merge, and skips the reset in step 7. The main checkout
+the main checkout to `main` before the merge, and skips the reset in step 8. The main checkout
 ends on `main` at the landed tip. While the main checkout is on any other branch, every land in
 the repo is refused.
 
@@ -23,9 +23,9 @@ the repo is refused.
 
 1. Refuse `main` and a detached HEAD with no `BRANCH` given.
 2. Take an exclusive `flock` on `<common git dir>/land.lock`, waiting up to `LOCK_TIMEOUT`
-   seconds (default 30). Each repo has its own lock, so lands in different repos never wait on
+   seconds (default 900) and saying so when it has to wait. Each repo has its own lock, so lands in different repos never wait on
    each other. The lock is taken before any state is read: an edit made while waiting is caught
-   by the checks below instead of being thrown away by the reset in step 7.
+   by the checks below instead of being thrown away by the reset in step 8.
 3. Check, in order, and stop with an error on the first failure:
    - the main checkout is on `main` or on `BRANCH`
    - the main checkout has no uncommitted changes to tracked files
@@ -39,26 +39,45 @@ the repo is refused.
      untouched and the worktree mid-rebase; the error lists the conflicted files and the commands
      to resolve and continue, or to abort. After a clean rebase `BRANCH` must still have commits
      ahead of `main`.
-4. Run `scripts/pre-land` from the worktree, if it is executable. A non-zero exit stops the land
+4. In a gated repo, run the repo's `pre-commit` hook if the branch was rebased, as described under
+   [Checks after a rebase](#checks-after-a-rebase).
+5. Run `scripts/pre-land` from the worktree, if it is executable. A non-zero exit stops the land
    with `main` untouched.
-5. `git merge --ff-only BRANCH` in the main checkout, after `git switch main` if the main
+6. `git merge --ff-only BRANCH` in the main checkout, after `git switch main` if the main
    checkout was on `BRANCH`.
-6. Check that `main`'s new head is `BRANCH`'s head.
-7. `git reset --hard main` in the worktree. Skipped when `BRANCH` was in the main checkout.
-8. `git push origin main`. simple-ci bases every job on `origin/HEAD`, so a stale `origin/main`
+7. Check that `main`'s new head is `BRANCH`'s head.
+8. `git reset --hard main` in the worktree. Skipped when `BRANCH` was in the main checkout.
+9. `git push origin main`. simple-ci bases every job on `origin/HEAD`, so a stale `origin/main`
    makes CI test against an old base.
-9. Run `scripts/post-land` from the main checkout, if it is executable.
-10. Warn if the main checkout has tracked changes, since the next land would refuse. Untracked
+10. Run `scripts/post-land` from the main checkout, if it is executable.
+11. Warn if the main checkout has tracked changes, since the next land would refuse. Untracked
     files are ignored, as they are by the checks in step 3.
 
-The land is complete after step 7. A failure in step 8 or 9 is reported with the command to
+The land is complete after step 8. A failure in step 9 or 10 is reported with the command to
 re-run and makes `land` exit 1, but nothing is rolled back.
 
 `land` unsets `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR`,
 `GIT_OBJECT_DIRECTORY`, `GIT_ALTERNATE_OBJECT_DIRECTORIES` and `GIT_PREFIX` first. A commit hook
 exports them, and a `land` started from one would otherwise act on the hooked repo.
 
-`land` runs no tests. Verify the branch before landing.
+### Checks after a rebase
+
+Each commit passed the `pre-commit` hook on the `main` it was made on. A branch that needed no
+rebase lands without running it again. After a rebase the code is combined with commits it was
+never checked against, so `land` runs the hook once more, with `HEAD` on `main` and the branch's
+whole diff staged. The lock is held while it runs.
+
+This covers any rebase since the branch's tip was last on `main`: `land`'s own, one
+resolved by hand after a conflict, and one made with `git rebase` before the land. It is read from
+the branch's reflog.
+
+- Pass: the land goes on. Files the hook restages, such as a formatter's fix, are added to the
+  branch's last commit, and that commit runs the hook on them.
+- Fail: nothing lands and `land` exits 1. The branch stays rebased in its worktree. Fix, commit and
+  run `land` again, which repeats the checks.
+
+The tiered profile's `fully-staged` check also refuses untracked files that git does not ignore.
+Ungated repos run no checks.
 
 ### Gated and ungated repos
 

@@ -265,6 +265,105 @@ test("stops on a rebase conflict, leaving main untouched", (t) => {
   assert.equal(git(f.origin, "rev-parse", "main"), git(f.main, "rev-parse", "main~1"));
 });
 
+/** A stand-in pre-commit hook that logs what it saw to `seen`, then runs `body`. */
+function checks(f, body = "") {
+  const seen = join(f.tmp, "seen");
+  hook(
+    join(f.main, ".git/hooks/pre-commit"),
+    `# lefthook\necho "head=$(git log -1 --format=%s) staged=$(git diff --cached --name-only | xargs) tree=$(ls | xargs)" >> ${seen}\n${body}`,
+  );
+  return () => (existsSync(seen) ? readFileSync(seen, "utf8").trim().split("\n") : []);
+}
+
+/** wt/1 with two commits, then main one commit ahead of their base, then the hook installed. */
+function behind(t, body) {
+  const f = fixture(t);
+  f.commit("a.txt", "a\n");
+  f.commit("b.txt", "b\n");
+  f.commit("m.txt", "m\n", f.main);
+  return { ...f, seen: checks(f, body) };
+}
+
+const RAN = "head=edit m.txt staged=a.txt b.txt tree=README a.txt b.txt lefthook.yml m.txt";
+
+test("after a rebase, runs the commit checks on the whole branch over current main", (t) => {
+  const f = behind(t);
+  const r = f.land();
+  assert.equal(r.status, 0, out(r));
+  assert.deepEqual(f.seen(), [RAN]);
+  assert.equal(git(f.wt, "symbolic-ref", "--short", "HEAD"), "wt/1");
+  assert.equal(git(f.main, "log", "--format=%s"), "edit b.txt\nedit a.txt\nedit m.txt\nbase");
+});
+
+test("runs no checks when the branch needed no rebase, even after an earlier rebased land", (t) => {
+  const f = behind(t);
+  assert.equal(f.land().status, 0);
+  f.commit("c.txt", "c\n");
+  const before = f.seen().length;
+  const r = f.land();
+  assert.equal(r.status, 0, out(r));
+  assert.equal(f.seen().length, before);
+});
+
+test("failed checks land nothing, keep the rebased branch, and run again on a retry", (t) => {
+  const f = behind(t, "echo junk > a.txt; git add a.txt; exit 1");
+  const before = git(f.main, "rev-parse", "main");
+  for (const runs of [1, 2]) {
+    const r = f.land();
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /commit checks failed for 'wt\/1' rebased onto main; nothing landed/);
+    assert.equal(f.seen().length, runs);
+    assert.equal(git(f.main, "rev-parse", "main"), before);
+    assert.equal(git(f.wt, "symbolic-ref", "--short", "HEAD"), "wt/1");
+    assert.equal(git(f.wt, "status", "--porcelain"), "");
+    assert.equal(git(f.wt, "log", "--format=%s"), "edit b.txt\nedit a.txt\nedit m.txt\nbase");
+  }
+});
+
+test("runs the checks for a branch rebased by hand before the land", (t) => {
+  const f = behind(t);
+  git(f.wt, "rebase", "-q", "main");
+  const r = f.land();
+  assert.equal(r.status, 0, out(r));
+  assert.deepEqual(f.seen(), [RAN]);
+});
+
+test("runs the checks for an in-place branch and leaves the checkout on main", (t) => {
+  const f = fixture(t);
+  f.commit("m.txt", "m\n", f.main);
+  git(f.main, "checkout", "-q", "-b", "local", "main~1");
+  f.commit("a.txt", "a\n", f.main);
+  const seen = checks(f);
+  const r = f.land([], { cwd: f.main });
+  assert.equal(r.status, 0, out(r));
+  assert.equal(seen().length, 1);
+  assert.equal(git(f.main, "symbolic-ref", "--short", "HEAD"), "main");
+});
+
+test("adds what the checks restage to the branch's last commit", (t) => {
+  const f = behind(t, "echo fixed > b.txt; git add b.txt");
+  const r = f.land();
+  assert.equal(r.status, 0, out(r));
+  assert.equal(git(f.main, "show", "main:b.txt"), "fixed");
+  assert.equal(git(f.main, "log", "-1", "--format=%s"), "edit b.txt");
+  assert.match(f.seen()[1], /staged=b\.txt /, "the restaged file goes through the hook as well");
+});
+
+test("a land stopped during the checks puts the worktree back on its branch", (t) => {
+  const f = behind(t, 'kill -TERM "$(cat "$LAND_PID_FILE")"');
+  const pidFile = join(f.tmp, "pid");
+  const r = spawnSync("sh", ["-c", `echo $$ > ${pidFile}; exec sh ${LAND} wt/1`], {
+    cwd: f.wt,
+    env: { ...baseEnv(), LEFTHOOK_BIN: process.execPath, LAND_PID_FILE: pidFile },
+    encoding: "utf8",
+  });
+  assert.equal(f.seen().length, 1);
+  assert.notEqual(r.status, 0);
+  assert.equal(git(f.wt, "symbolic-ref", "--short", "HEAD"), "wt/1");
+  assert.equal(git(f.wt, "status", "--porcelain"), "");
+  assert.equal(git(f.main, "log", "-1", "--format=%s", "main"), "edit m.txt");
+});
+
 test("refuses a dirty main checkout", (t) => {
   const f = fixture(t);
   f.commit("a.txt", "a\n");

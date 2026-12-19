@@ -52,7 +52,8 @@ ln -s ~/src/org-hooks/bin/land ~/bin/land
 ```
 
 It lands a repo that has a `lefthook.yml` with its hook installed, or one that carries a
-`land-ungated` file on `main` saying why it has no hooks, and refuses a repo with neither.
+`land-ungated` file on `main` saying why it has no hooks, and refuses a repo with neither. When the branch
+had to be rebased, it runs the repo's commit checks on the result before landing it.
 
 Behavior, checks, and the hook contract: [docs/user-manual.md](docs/user-manual.md).
 Tests: `node --test bin/land.test.mjs`.

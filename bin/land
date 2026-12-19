@@ -6,7 +6,8 @@
 
 set -e
 
-LOCK_TIMEOUT="${LOCK_TIMEOUT:-30}"
+# Long enough for a few queued lands that each run the commit checks.
+LOCK_TIMEOUT="${LOCK_TIMEOUT:-900}"
 
 # A commit hook exports these; inheriting them would point every git call below
 # at the hooked repository instead of the one being landed.
@@ -38,6 +39,9 @@ fi
 # Locked before any state is read, so edits made while waiting are refused by
 # the checks below instead of discarded by the reset.
 exec 9>"$LOCK_FILE"
+if ! flock -n 9; then
+  echo "waiting up to ${LOCK_TIMEOUT}s for another land in this repo..."
+fi
 if ! flock -w "$LOCK_TIMEOUT" 9; then
   echo "error: could not acquire land lock within ${LOCK_TIMEOUT}s; another land in progress?" >&2
   exit 1
@@ -165,6 +169,51 @@ if [ "$merge_base" != "$main_head" ]; then
     echo "error: '$branch' has no commits ahead of main after rebase; nothing to land" >&2
     exit 1
   fi
+fi
+
+# True when the branch was rebased since its tip was last on main. The reflog is read, not a flag
+# from the rebase above, so a retry after failed checks, and a branch rebased by hand or through a
+# conflict, are checked too.
+rebased_unchecked() {
+  for entry in $(git -C "$MAIN_REPO" reflog show --format=%H:%gs "refs/heads/$branch" -- \
+    | sed -E 's/:(rebase|pull .*rebase).*/:rebase/; s/ .*//'); do
+    git -C "$MAIN_REPO" merge-base --is-ancestor "${entry%%:*}" main && return 1
+    [ "${entry#*:}" = rebase ] && return 0
+  done
+  return 1
+}
+
+restore_branch() {
+  git -C "$worktree_dir" symbolic-ref HEAD "refs/heads/$branch"
+  git -C "$worktree_dir" reset -q --hard
+}
+
+# HEAD sits on main with the branch's whole diff staged, so the hook sees what it would for one
+# commit of the branch on current main. The branch ref does not move.
+run_commit_checks() {
+  echo "running the commit checks on '$branch' rebased onto main..."
+  trap 'restore_branch; exit 130' INT TERM HUP
+  git -C "$worktree_dir" update-ref --no-deref HEAD "$main_head"
+  if ! git -C "$worktree_dir" hook run pre-commit 9>&-; then
+    restore_branch
+    echo "error: commit checks failed for '$branch' rebased onto main; nothing landed" >&2
+    echo "  worktree: $worktree_dir ('$branch' is rebased; fix and commit there)" >&2
+    echo "  then re-run: land $branch" >&2
+    exit 1
+  fi
+  git -C "$worktree_dir" symbolic-ref HEAD "refs/heads/$branch"
+  trap - INT TERM HUP
+  # A formatter or the coverage baseline may have restaged files, as in an ordinary commit.
+  if ! git -C "$worktree_dir" diff --cached --quiet HEAD \
+    && ! git -C "$worktree_dir" commit -q --amend --no-edit 9>&-; then
+    echo "error: could not commit what the checks restaged on '$branch'; nothing landed" >&2
+    echo "  the changes are staged in $worktree_dir; commit them, then re-run: land $branch" >&2
+    exit 1
+  fi
+}
+
+if [ "$has_hooks" = 1 ] && rebased_unchecked; then
+  run_commit_checks
 fi
 
 export LAND_BRANCH="$branch" LAND_MAIN_REPO="$MAIN_REPO" LAND_WORKTREE="$worktree_dir"
