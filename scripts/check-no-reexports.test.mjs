@@ -64,6 +64,32 @@ test("export type of an imported name is flagged", () =>
 test("a multi-line bare export of imported names is flagged", () =>
   flagged('import { a, b } from "./x";\nexport {\n  a,\n  b,\n};\n', 2));
 
+test("a namespace import exported bare is flagged", () =>
+  flagged('import * as ns from "./x";\nexport { ns };\n', 2));
+
+test("a default import exported bare is flagged", () =>
+  flagged('import d from "./x";\nexport { d };\n', 2));
+
+test("export type { } from is flagged", () => flagged('export type { A } from "./x";\n', 1));
+
+test("export { type A } of an imported name is flagged", () =>
+  flagged('import { A } from "./x";\nexport { type A };\n', 2));
+
+test("a bare export without a semicolon is flagged", () =>
+  flagged('import { a } from "./x";\nexport { a }\n', 2));
+
+test("a quoted backtick does not hide a later re-export", () =>
+  flagged("const t = '`';\nexport { a } from \"./x\";\n", 2));
+
+test("an escaped backtick in a template does not hide a later re-export", () =>
+  flagged('const t = `a\\`b`;\nexport { a } from "./x";\n', 2));
+
+test("a regex after return does not hide a later re-export", () =>
+  flagged('function f(s) {\n  return /`/.test(s);\n}\nexport { a } from "./x";\n', 4));
+
+test("a backtick in a JSDoc block does not hide a later re-export", () =>
+  flagged('/** uses ` here */\nexport { a } from "./x";\n', 2));
+
 const passes = (text) => {
   const r = scan(text);
   assert.equal(r.status, 0, r.stderr);
