@@ -59,9 +59,26 @@ const FROM = /^[ \t]*export\s+(?:type\s+)?(?:\{[^}]*\}|\*(?:\s+as\s+\w+)?)\s+fro
 const BARE = /^[ \t]*export\s+(?:type\s+)?\{(\s*\w[^}]*)\}[ \t]*;?[ \t]*$/gm;
 const IMPORT = /^[ \t]*import\s+(?:type\s+)?([^'";]*?)\s+from\s+['"]/gm;
 
-// Comments and the insides of strings become spaces, newlines kept, so
-// offsets and line numbers still match the file. A regex literal holding a
-// quote can start a false string; a '/" string ends at the line's end.
+// A `/` after one of these, or first on a line, starts a regex literal, not a division.
+const REGEX_AFTER = /(?:^|[(,=:[!&|?{};]|\breturn|\n)\s*$/;
+
+// The index of the `/` closing a regex literal opened at `start`, or -1.
+function regexEnd(text, start) {
+  let inClass = false;
+  for (let j = start + 1; j < text.length; j++) {
+    const ch = text[j];
+    if (ch === "\n") return -1;
+    if (ch === "\\") j++;
+    else if (ch === "[") inClass = true;
+    else if (ch === "]") inClass = false;
+    else if (ch === "/" && !inClass) return j;
+  }
+  return -1;
+}
+
+// Comments, the insides of strings and regex literals become spaces, newlines
+// kept, so offsets and line numbers still match the file. A '/" string ends
+// at the line's end.
 function blank(text) {
   let out = "";
   let mode = "code";
@@ -74,6 +91,10 @@ function blank(text) {
         mode = n === "/" ? "line" : "block";
         out += "  ";
         i++;
+      } else if (c === "/" && REGEX_AFTER.test(out.slice(-200)) && regexEnd(text, i) > 0) {
+        const end = regexEnd(text, i);
+        out += `/${" ".repeat(end - i - 1)}/`;
+        i = end;
       } else {
         if (c === '"' || c === "'" || c === "`") [mode, quote] = ["str", c];
         out += c;

@@ -40,6 +40,21 @@ test("an export from with a trailing comment is flagged", () => flagged('export 
 test("a bare export of an imported name with a trailing comment is flagged", () =>
   flagged('import { a } from "./x";\nexport { a }; // note\n', 2));
 
+test("a regex literal holding a backtick does not hide a later re-export", () =>
+  flagged('const r = /`([^`]+)`/g;\nexport { a } from "./x";\n', 2));
+
+test("a regex literal holding /* does not hide a later re-export", () =>
+  flagged('const r = /a\\/*b/;\nexport { a } from "./x";\n', 2));
+
+test("an escaped / does not end the regex literal", () =>
+  flagged('const r = /\\/`/;\nexport { a } from "./x";\n', 2));
+
+test("a / inside a regex character class does not end the literal", () =>
+  flagged('const r = /[/`]/;\nexport { a } from "./x";\n', 2));
+
+test("a division is not read as a regex literal", () =>
+  flagged('const h = w / 2, s = "/`";\nexport { a } from "./x";\n', 2));
+
 test("an import renamed with as is flagged under its local name", () =>
   flagged('import { a as b } from "./x";\nexport { b };\n', 2));
 
