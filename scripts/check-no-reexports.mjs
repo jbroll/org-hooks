@@ -9,8 +9,11 @@
 //
 // Flags:
 //   export { x } from './y'        (incl. `export type { … } from`)
-//   export * from './y'            (barrel)
-//   export { x }                   (bare — re-export after a prior import)
+//   export * from './y'            (barrel, incl. `export * as ns from`)
+//   export { x }                   (bare, when x was imported in the same
+//                                   file; incl. `export type { x }`)
+// A brace list may span lines. Comments and string contents are ignored.
+// A bare export of names declared in the file passes.
 // Allowed: inline-declaration exports (`export function/const/class/
 //   interface/type/enum/default`).
 //
@@ -48,22 +51,82 @@ function walk(dir, out = []) {
   return out;
 }
 
-// `export ... from '...'`  or  `export * from`  or bare `export { ... }`
-// (not followed by `from`, and not an inline declaration).
+// `export ... from '...'`  or  `export * [as ns] from`  or bare `export { ... }`
+// (not followed by `from`, and not an inline declaration). Matched over the
+// whole file, since Biome wraps a long brace list across lines.
 // `export {}` (empty braces) is excluded — it's a TypeScript module marker.
-const FROM = /^\s*export\s+(type\s+)?(\{[^}]*\}|\*)\s+from\s+['"]/;
-const BARE = /^\s*export\s+\{\s*\w[^}]*\}\s*;?\s*$/;
+const FROM = /^[ \t]*export\s+(?:type\s+)?(?:\{[^}]*\}|\*(?:\s+as\s+\w+)?)\s+from\s+['"]/gm;
+const BARE = /^[ \t]*export\s+(?:type\s+)?\{(\s*\w[^}]*)\}[ \t]*;?[ \t]*$/gm;
+const IMPORT = /^[ \t]*import\s+(?:type\s+)?([^'";]*?)\s+from\s+['"]/gm;
+
+// Comments and the insides of strings become spaces, newlines kept, so
+// offsets and line numbers still match the file. A regex literal holding a
+// quote can start a false string; a '/" string ends at the line's end.
+function blank(text) {
+  let out = "";
+  let mode = "code";
+  let quote = "";
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    const n = text[i + 1];
+    if (mode === "code") {
+      if (c === "/" && (n === "/" || n === "*")) {
+        mode = n === "/" ? "line" : "block";
+        out += "  ";
+        i++;
+      } else {
+        if (c === '"' || c === "'" || c === "`") [mode, quote] = ["str", c];
+        out += c;
+      }
+    } else if (c === "\n") {
+      if (mode === "line" || (mode === "str" && quote !== "`")) mode = "code";
+      out += c;
+    } else if (mode === "block" && c === "*" && n === "/") {
+      mode = "code";
+      out += "  ";
+      i++;
+    } else if (mode === "str" && c === "\\" && n !== "\n" && n !== undefined) {
+      out += "  ";
+      i++;
+    } else if (mode === "str" && c === quote) {
+      mode = "code";
+      out += c;
+    } else out += " ";
+  }
+  return out;
+}
+
+// The local names an import binds: `a`, `b` of `{ a as b }`, `D` of `type D`, ns, default.
+function importedNames(code) {
+  const names = new Set();
+  for (const [, clause] of code.matchAll(IMPORT)) {
+    const braced = /\{([^}]*)\}/.exec(clause);
+    for (const el of braced ? braced[1].split(",") : []) names.add(el.trim().split(/\s+/).pop());
+    for (const m of clause.replace(/\{[^}]*\}/, "").matchAll(/(\w+)\s*(?:,|$)/g)) names.add(m[1]);
+  }
+  return names;
+}
+
+// The local name of each element: `a` of `a as b`, `A` of `type A`.
+const exportedNames = (list) =>
+  list.split(",").map((el) => el.trim().replace(/^type\s+/, "").split(/\s+/)[0]).filter(Boolean);
 
 let failed = 0;
 for (const file of roots.flatMap((r) => walk(r))) {
   if (allowed(file)) continue;
-  const lines = readFileSync(file, "utf8").split("\n");
-  lines.forEach((line, i) => {
-    if (FROM.test(line) || BARE.test(line)) {
-      console.error(`  re-export  ${file}:${i + 1}  ${line.trim()}`);
-      failed++;
-    }
-  });
+  const text = readFileSync(file, "utf8");
+  const code = blank(text);
+  const imported = importedNames(code);
+  const hits = [...code.matchAll(FROM)].map((m) => m.index);
+  for (const m of code.matchAll(BARE)) {
+    if (exportedNames(m[1]).some((n) => imported.has(n))) hits.push(m.index);
+  }
+  const lines = text.split("\n");
+  for (const at of hits.sort((a, b) => a - b)) {
+    const line = code.slice(0, at).split("\n").length;
+    console.error(`  re-export  ${file}:${line}  ${lines[line - 1].trim()}`);
+    failed++;
+  }
 }
 
 if (failed) {
