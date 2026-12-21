@@ -1,6 +1,7 @@
 # Tiered, fail-fast pre-commit gate. A consumer lists only this file under
-# remotes: configs and has no pre-commit block of its own: its lefthook.yml is
-# `remotes:` + `rc:`. Settings are the env vars below, exported from the rc: file.
+# remotes: configs: its lefthook.yml is `remotes:` + `rc:`, plus any pre-commit
+# jobs of its own, which run first in the same pipe (see below). Settings are the
+# env vars below, exported from the rc: file.
 #
 # The language checks between the "BEGIN generated checks" and "END generated
 # checks" markers are written by scripts/build-profiles.mjs from
@@ -13,7 +14,9 @@
 #   no `run` of its own it fails ("either `run`,`script`, or `group` must be
 #   provided for a job") and every tier is skipped. With a `run` it runs as well
 #   as the nested job, not in place of it. So this file holds every check, and
-#   a repo that must skip or replace one stays on the flat profiles.
+#   a repo that must skip or replace one stays on the flat profiles. A consumer
+#   job with a new name is placed before `fully-staged`, so its failure stops
+#   every tier.
 #
 #   Fail-fast is `piped: true`: without it a failed job does not stop the next.
 #   A consumer pre-commit block does not remove it.
@@ -274,7 +277,7 @@ pre-commit:
           - name: coverage-union
             glob:
               - "{src,packages,apps,file-format,backend,scripts,ci}/**/*.{ts,tsx,js,jsx,mjs,cjs,json,css}"
-              - "*.{ts,tsx,js,jsx,mjs,cjs,json}"
+              - "*.{ts,tsx,js,jsx,mjs,cjs,json,css,png}"
               - "{host-bridge,android-bridge}/**"
               # ci/test and its siblings have no extension.
               - "ci/**"

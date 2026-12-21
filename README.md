@@ -91,8 +91,10 @@ as the flat profiles and glob-gated, so a polyglot repo gets each language's
 checks on the commits that touch it, and a single-language repo pays nothing for
 the other two.
 This profile is **self-contained**: a consumer pulls ONLY `profiles/sci-tiered.yml`
-(not `lefthook-common.yml` / `profiles/ts.yml` / `profiles/sci.yml`) and declares
-NO `pre-commit:` block of its own — its `lefthook.yml` is just `remotes:` + `rc:`.
+(not `lefthook-common.yml` / `profiles/ts.yml` / `profiles/sci.yml`); its
+`lefthook.yml` is `remotes:` + `rc:`. A consumer `pre-commit:` job with a name of
+its own is added beside the tiers: lefthook 2.3.2 places it before `fully-staged`
+in the same pipe, so its failure stops every tier.
 
 Why zero overrides: a consumer cannot change a check inside a tier. Measured on
 lefthook 2.3.2, a consumer job named like a nested job in the profile is not
@@ -186,7 +188,10 @@ ratchet can never grade the previous run's coverage.
 ## The `ci/` contract required by `profiles/sci-tiered.yml`
 
 The `tier2-gpu` stage pushes `<repo>/ci/test` and `<repo>/ci/e2e` to simple-ci and
-gates the commit on both. The profile supplies none of that: the repo does, as four
+gates the commit on both. It starts for a staged TypeScript, JavaScript, JSON,
+CSS or PNG file at any depth, or anything in `ci/`, so in every repo on this
+profile a commit of only a stylesheet or only an image runs both suites; a `.md`
+file alone starts none. The profile supplies none of that: the repo does, as four
 files under `ci/`. Copy them from `examples/ci/`.
 
 | File | Mode | Runs | Purpose |

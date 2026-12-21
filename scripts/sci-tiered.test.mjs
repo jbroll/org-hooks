@@ -22,7 +22,10 @@ function coverageUnion(files) {
   writeFileSync(sci, `#!/bin/sh\necho "$*" >>"${log}"\nexit 1\n`, { mode: 0o755 });
   mkdirSync(join(repo, "ci"), { recursive: true });
   cpSync(PROFILE, join(repo, "lefthook.yml"));
-  for (const [name, text] of Object.entries(files)) writeFileSync(join(repo, name), text, { mode: 0o755 });
+  for (const [name, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(repo, name)), { recursive: true });
+    writeFileSync(join(repo, name), text, { mode: 0o755 });
+  }
   spawnSync("git", ["init", "-q"], { cwd: repo });
   spawnSync("git", ["add", ...Object.keys(files)], { cwd: repo });
   const r = spawnSync("lefthook", ["run", "pre-commit", "--job", "coverage-union"], {
@@ -37,6 +40,18 @@ function coverageUnion(files) {
 
 test("a commit staging only an extensionless ci/ script reaches tier 2", { skip }, () => {
   assert.deepEqual(coverageUnion({ "ci/test": "#!/bin/sh\n" }).pushed, ["push repo/ci/test"]);
+});
+
+test("a commit staging only a TypeScript file in a subfolder reaches tier 2", { skip }, () => {
+  assert.deepEqual(coverageUnion({ "app/src/a.ts": "export {};\n" }).pushed, ["push repo/ci/test"]);
+});
+
+test("a commit staging only a stylesheet in a subfolder reaches tier 2", { skip }, () => {
+  assert.deepEqual(coverageUnion({ "app/src/style.css": "a {}\n" }).pushed, ["push repo/ci/test"]);
+});
+
+test("a commit staging only a PNG in a subfolder reaches tier 2", { skip }, () => {
+  assert.deepEqual(coverageUnion({ "app/e2e/shot.png": "png\n" }).pushed, ["push repo/ci/test"]);
 });
 
 test("a commit staging only docs does not reach tier 2", { skip }, () => {
