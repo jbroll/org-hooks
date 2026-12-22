@@ -136,12 +136,12 @@ through `file:` dependencies.
 
 ## Profile checks
 
-`profiles/checks.mjs` lists every TypeScript, Python, Kotlin and Rust check once.
-`scripts/build-profiles.mjs` writes five files from it:
+`profiles/checks.mjs` lists every TypeScript, Python, Kotlin, Rust and shell check once.
+`scripts/build-profiles.mjs` writes six files from it:
 
 | File | Generated part |
 |---|---|
-| `profiles/ts.yml`, `profiles/python.yml`, `profiles/kotlin.yml`, `profiles/rust.yml` | the whole file; the header comment comes from `packs` in the list |
+| `profiles/ts.yml`, `profiles/python.yml`, `profiles/kotlin.yml`, `profiles/rust.yml`, `profiles/sh.yml` | the whole file; the header comment comes from `packs` in the list |
 | `profiles/sci-tiered.yml` | the job lists between `# BEGIN generated checks: instant` / `# END generated checks: instant` and the same pair for `static`. The header, the base hygiene jobs, the tier structure and tier 2 are written by hand. |
 
 ```
@@ -160,7 +160,7 @@ list edit without regenerating, cannot be committed.
 | Key | Meaning |
 |---|---|
 | `name` | the command name in the flat profile and the job name in the tiered one |
-| `lang` | `ts`, `py`, `kt` or `rs`: which flat profile the check goes in |
+| `lang` | `ts`, `py`, `kt`, `rs` or `sh`: which flat profile the check goes in |
 | `tier` | `instant` or `static`: which local tier of `sci-tiered.yml` it goes in. Checks keep the list's order. |
 | `glob`, `run`, `stage_fixed` | written to lefthook as they are |
 | `comment` | lines written above the check |
@@ -173,3 +173,43 @@ string holding newlines is written as a literal block and must end with one
 newline. The generator stops on a key it does not know, so a check that needs
 another lefthook key such as `env` or `exclude` needs the generator taught to
 write it first.
+
+## Shell checks
+
+`profiles/sh.yml` runs `scripts/check-shell.sh` twice, in parallel, on the staged files. The
+checks are not in `profiles/sci-tiered.yml`: the repos on that profile would be blocked at once by
+findings in old scripts.
+
+| Check | Runs | Fails on |
+|---|---|---|
+| `sh-syntax` | `sh -n`, `bash -n` or `dash -n`, whichever shell the file names | a syntax error |
+| `sh-lint` | `shellcheck` | the findings below |
+
+A staged file is a shell file when its first line runs `sh`, `bash`, `dash` or `ksh`, directly or
+through `env`, with or without options. A file with no `#!` line is one when its name ends in `.sh`
+or `.bash`, and its syntax is checked by `bash`. Everything else is ignored, including zsh and fish
+scripts, symlinks, deleted files and binary files. `sh-syntax` skips ksh files, whose syntax errors
+`sh-lint` reports.
+
+`sh-lint` fails on every shellcheck error and warning except these:
+
+| Off | Finding |
+|---|---|
+| SC1090 | the path of a sourced file is not constant |
+| SC2148 | no first line, as in a file that is sourced |
+| SC2155 | `local x=$(cmd)` hides the status of `cmd` |
+| SC2337 | `grep -q` in a pipeline under `pipefail` |
+
+Of the notes and style advice only SC2086, an unquoted variable, fails the commit. The others are
+not printed. Each finding is one line, `file:line:column: severity: message [code]`.
+
+A repo turns off more rules in a `.shellcheckrc` at its root (`disable=SC2034`), or for one line
+with `# shellcheck disable=SC2034` above it. With a shell file staged and no `shellcheck` on PATH,
+`sh-lint` fails and names the package to install.
+
+To run both over a whole repo:
+
+```sh
+git ls-files -z | xargs -0 "$ORG_HOOKS/scripts/check-shell.sh" syntax
+git ls-files -z | xargs -0 "$ORG_HOOKS/scripts/check-shell.sh" lint
+```

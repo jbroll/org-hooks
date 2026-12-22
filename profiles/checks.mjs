@@ -1,6 +1,6 @@
 // The language checks, each listed once. scripts/build-profiles.mjs writes them
-// into the flat profiles (ts.yml, python.yml, kotlin.yml, rust.yml) and into the marked job
-// lists of sci-tiered.yml. After any edit: node scripts/build-profiles.mjs
+// into the flat profiles (ts.yml, python.yml, kotlin.yml, rust.yml, sh.yml) and into the
+// marked job lists of sci-tiered.yml. After any edit: node scripts/build-profiles.mjs
 //
 // A key at the top of a check is the same in both families. Where the families
 // differ, the key appears under both `flat` and `tiered` and nowhere else.
@@ -9,6 +9,7 @@
 
 const lines = (text) => text.trim().split("\n");
 const hygiene = (check) => `"\${ORG_HOOKS}/scripts/hygiene.sh" ${check} {staged_files}`;
+const shell = (check) => `"\${ORG_HOOKS}/scripts/check-shell.sh" ${check} {staged_files}`;
 const pyRun = (command) => `"\${ORG_HOOKS}/scripts/py-run.sh" "${command}" {staged_files}`;
 
 export const packs = {
@@ -139,6 +140,19 @@ rustfmt is file-scoped: rs-format-lint runs on the staged .rs files only, with
 are formatted when they are themselves staged, never implicitly.
 Rust tooling is host-installed: rustfmt and cargo clippy come with the rustup
 toolchain (edition 2024 needs Rust 1.85+).
+`),
+  },
+  sh: {
+    file: "profiles/sh.yml",
+    header: lines(`
+Shell language pack.
+A repo opts in with:  extends: [profiles/sh.yml]
+
+Two read-only checks run pre-commit, in parallel, on the staged shell files.
+Test suites belong in the repo's own lefthook.yml.
+
+shellcheck is host-installed. It reads the repo's .shellcheckrc, where a repo can
+turn off more rules. What blocks: docs/user-manual.md, "Shell checks".
 `),
   },
 };
@@ -534,5 +548,28 @@ fi
     ],
     glob: "*.{rs,toml,lock}",
     run: "cargo clippy --workspace --all-targets --locked -- -D warnings",
+  },
+
+  {
+    name: "sh-syntax",
+    lang: "sh",
+    tier: "instant",
+    only: "flat",
+    comment: [
+      "Each file is parsed by the shell its first line names. The glob takes every",
+      "file because many scripts have no .sh name; check-shell.sh keeps the shell",
+      "files.",
+    ],
+    glob: "*",
+    run: shell("syntax"),
+  },
+  {
+    name: "sh-lint",
+    lang: "sh",
+    tier: "instant",
+    only: "flat",
+    comment: ["shellcheck errors and warnings, less four rules, plus SC2086."],
+    glob: "*",
+    run: shell("lint"),
   },
 ];
