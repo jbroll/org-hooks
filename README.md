@@ -30,12 +30,14 @@ here.
 | `profiles/ts.yml` | adds to pre-commit | Biome (staged) · tsc · knip · dpdm · duplicate-type scan · no-reexports · size-cap |
 | `profiles/python.yml` | adds to pre-commit | ruff format+lint+autofix (staged, re-staged) · pyright · vulture · deptry · import-linter (only if a contract exists) · size-cap · test-size-cap — all at commit, parallel, glob-gated (no pre-push) |
 | `profiles/kotlin.yml` | adds to pre-commit | ktlint format+lint+autofix (staged, re-staged) · detekt AST static analysis · size-cap · test-size-cap — all at commit, parallel, glob-gated. Lint/static only — Gradle compile/test needs the SDK and belongs in the repo's own lefthook (dispatch to a build host). Java = a future `profiles/java.yml` (spotless/checkstyle), same shape. |
+| `profiles/rust.yml` | adds to pre-commit | rustfmt format+autofix (staged, re-staged, file-scoped) · cargo clippy · size-cap · test-size-cap — all at commit, parallel, glob-gated. `Cargo.lock` must be committed (`--locked`); `cargo test` belongs in the repo's own lefthook. |
 | `profiles/specs.yml` | pre-commit/post-commit | AI-Roller `air check` / artifact-drift (ai-roller only) |
 | `profiles/sci.yml` | pre-commit | simple-ci GPU dispatch for unit + e2e (flat `commands:` style) — composes `scripts/sci-run.sh` (dispatch + lcov sync) and `scripts/ratchet-staged.sh` (inline coverage ratchet) |
-| `profiles/sci-tiered.yml` | pre-commit, pre-merge-commit | **self-contained** tiered fail-fast gate — the base hygiene checks and every TS, Python and Kotlin check, glob-gated, in two local tiers ahead of the GPU tier; pull ONLY this file with ZERO consumer pre-commit overrides |
+| `profiles/sci-tiered.yml` | pre-commit, pre-merge-commit | **self-contained** tiered fail-fast gate — the base hygiene checks and every TS, Python, Kotlin and Rust check, glob-gated, in two local tiers ahead of the GPU tier; pull ONLY this file with ZERO consumer pre-commit overrides |
 
-`profiles/ts.yml`, `profiles/python.yml`, `profiles/kotlin.yml` and the language
-checks inside `profiles/sci-tiered.yml` are generated from one list,
+`profiles/ts.yml`, `profiles/python.yml`, `profiles/kotlin.yml`,
+`profiles/rust.yml` and the language checks inside `profiles/sci-tiered.yml` are
+generated from one list,
 `profiles/checks.mjs`. To add or change a check, edit that list, run
 `node scripts/build-profiles.mjs`, and commit the list and the regenerated
 profiles together. See [Profile checks](docs/user-manual.md#profile-checks).
@@ -86,10 +88,10 @@ shared base:
 
 A repo that wants a two-tier, fail-fast pre-commit dispatches static checks
 first and only runs the expensive GPU test jobs if every static check passed.
-It holds the TypeScript, Python and Kotlin checks, generated from the same list
-as the flat profiles and glob-gated, so a polyglot repo gets each language's
+It holds the TypeScript, Python, Kotlin and Rust checks, generated from the same
+list as the flat profiles and glob-gated, so a polyglot repo gets each language's
 checks on the commits that touch it, and a single-language repo pays nothing for
-the other two.
+the other three.
 This profile is **self-contained**: a consumer pulls ONLY `profiles/sci-tiered.yml`
 (not `lefthook-common.yml` / `profiles/ts.yml` / `profiles/sci.yml`); its
 `lefthook.yml` is `remotes:` + `rc:`. A consumer `pre-commit:` job with a name of
@@ -631,6 +633,7 @@ node <ORG_HOOKS>/scripts/coverage-ratchet.mjs --seed \
 | uv | Python runner — `uv tool run` for vulture/deptry/import-linter, `uv run` for the project's own pyright/pytest (pyright fetches Node on first use) | `~/.local/bin` |
 | ktlint | Kotlin format+lint | release binary → `/usr/local/bin/ktlint` (self-executable, needs JDK 17+) |
 | detekt | Kotlin static analysis | `detekt-cli-<ver>-all.jar` → wrap as `detekt` on PATH (`java -jar …`) |
+| rustfmt, cargo clippy | Rust format+lint, static analysis | rustup toolchain (Rust 1.85+ for edition 2024) |
 | typos | spell check (optional) | `cargo install typos-cli` |
 
 Per-repo JS tools (Biome/knip/dpdm/typescript) are pinned as repo

@@ -14,7 +14,7 @@ import { flatProfile, resolveCheck, tieredJobs, withGenerated } from "./build-pr
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CLI = join(ROOT, "scripts", "build-profiles.mjs");
-const GENERATED = ["profiles/ts.yml", "profiles/python.yml", "profiles/kotlin.yml", "profiles/sci-tiered.yml"];
+const GENERATED = ["profiles/ts.yml", "profiles/python.yml", "profiles/kotlin.yml", "profiles/rust.yml", "profiles/sci-tiered.yml"];
 
 const fixture = [
   {

@@ -27,7 +27,8 @@
 #        hygiene, format-lint, dup-types, no-reexports, size-caps). Runs FIRST so
 #        a cheap violation fails in <1s instead of waiting out typecheck/knip/dpdm.
 #     2. tier1-static  — group(parallel: true): the slow local static analysis
-#        (typecheck, knip, dpdm circular; pyright/vulture/deptry/pytest; detekt).
+#        (typecheck, knip, dpdm circular; pyright/vulture/deptry/pytest; detekt;
+#        cargo clippy).
 #        Runs only if tier1-instant passed.
 #     3. tier2-gpu     — group(parallel: true): a coverage-union job that
 #        sci-dispatches BOTH the unit and e2e GPU runs in parallel, then merges
@@ -189,6 +190,24 @@ pre-commit:
           - name: kt-test-size-cap
             glob: '*Test.kt'
             run: '"${ORG_HOOKS}/scripts/hygiene.sh" test-size-cap {staged_files}'
+          # Auto-fix (format) and re-stage, so a style-only diff self-heals at
+          # commit instead of bouncing the author/agent for a manual reformat +
+          # recommit. rustfmt is file-scoped: it formats only the staged files and
+          # skip_children keeps it from pulling in an unstaged module.
+          - name: rs-format-lint
+            glob: '*.rs'
+            run: 'rustfmt --edition 2024 --config skip_children=true {staged_files}'
+            stage_fixed: true
+          # Per-file line cap on production source (hygiene.sh exempts tests and only
+          # caps src/bin/lib paths). Shared with the TS, Python and Kotlin packs.
+          - name: rs-size-cap
+            glob: '*.rs'
+            run: '"${ORG_HOOKS}/scripts/hygiene.sh" size-cap {staged_files}'
+          # Per-file line cap on Cargo integration tests (tests/*.rs, */tests/*.rs).
+          # Glob is broad (*.rs); the script selects those paths and skips the rest.
+          - name: rs-test-size-cap
+            glob: '*.rs'
+            run: '"${ORG_HOOKS}/scripts/hygiene.sh" test-size-cap {staged_files}'
           # END generated checks: instant
 
     # ── Tier 1b — SLOW static analysis, local, parallel. Runs only if Tier 1a
@@ -256,6 +275,12 @@ pre-commit:
               detekt --build-upon-default-config --input .
               --excludes "**/node_modules/**,**/dist/**,**/build/**,**/.gradle/**,**/generated/**"
               $([ -f detekt.yml ] && printf -- "--config detekt.yml")
+          # Whole-workspace lint, glob-gated so it only runs when a .rs, .toml or
+          # .lock is staged. --locked requires a committed Cargo.lock; warnings are
+          # errors.
+          - name: rs-clippy
+            glob: '*.{rs,toml,lock}'
+            run: 'cargo clippy --workspace --all-targets --locked -- -D warnings'
           # END generated checks: static
 
     # ── Tier 2 — expensive GPU dispatch. Runs ONLY if Tier 1 fully passed. ───

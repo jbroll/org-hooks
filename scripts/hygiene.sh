@@ -75,7 +75,7 @@ case "$cmd" in
     # its own subdirectory, and Gradle's <module>/src/main/kotlin/ alike. Only
     # staged paths reach here, so a vendored or built src/ can't be picked up.
     cap="${SIZE_CAP:-500}"
-    prod='(^|/)(src|bin|lib)/.*\.(ts|tsx|js|jsx|mjs|cjs|py|kt|kts)$'
+    prod='(^|/)(src|bin|lib)/.*\.(ts|tsx|js|jsx|mjs|cjs|py|kt|kts|rs)$'
     allow_file=".size-cap-allow"
     for f in "$@"; do
       [ -f "$f" ] || continue
@@ -98,6 +98,7 @@ case "$cmd" in
         *.test.ts|*.test.tsx|*.test.js|*.test.jsx|*.spec.ts|*.spec.tsx) ;;
         test_*.py|*/test_*.py|*_test.py|conftest.py|*/conftest.py) ;;  # pytest layout
         *Test.kt|*Tests.kt|*Spec.kt) ;;                                 # JVM layout
+        tests/*.rs|*/tests/*.rs) ;;                                     # Cargo integration tests
         *) continue;;
       esac
       n=$(wc -l <"$f" | tr -d ' ')

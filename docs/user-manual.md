@@ -136,12 +136,12 @@ through `file:` dependencies.
 
 ## Profile checks
 
-`profiles/checks.mjs` lists every TypeScript, Python and Kotlin check once.
-`scripts/build-profiles.mjs` writes four files from it:
+`profiles/checks.mjs` lists every TypeScript, Python, Kotlin and Rust check once.
+`scripts/build-profiles.mjs` writes five files from it:
 
 | File | Generated part |
 |---|---|
-| `profiles/ts.yml`, `profiles/python.yml`, `profiles/kotlin.yml` | the whole file; the header comment comes from `packs` in the list |
+| `profiles/ts.yml`, `profiles/python.yml`, `profiles/kotlin.yml`, `profiles/rust.yml` | the whole file; the header comment comes from `packs` in the list |
 | `profiles/sci-tiered.yml` | the job lists between `# BEGIN generated checks: instant` / `# END generated checks: instant` and the same pair for `static`. The header, the base hygiene jobs, the tier structure and tier 2 are written by hand. |
 
 ```
@@ -160,7 +160,7 @@ list edit without regenerating, cannot be committed.
 | Key | Meaning |
 |---|---|
 | `name` | the command name in the flat profile and the job name in the tiered one |
-| `lang` | `ts`, `py` or `kt`: which flat profile the check goes in |
+| `lang` | `ts`, `py`, `kt` or `rs`: which flat profile the check goes in |
 | `tier` | `instant` or `static`: which local tier of `sci-tiered.yml` it goes in. Checks keep the list's order. |
 | `glob`, `run`, `stage_fixed` | written to lefthook as they are |
 | `comment` | lines written above the check |

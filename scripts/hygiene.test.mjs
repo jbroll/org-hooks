@@ -61,6 +61,35 @@ test("size-cap still honors .size-cap-allow", () => {
   assert.equal(run(dir, "size-cap", "src/also.ts").status, 1);
 });
 
+test("size-cap caps Rust production files at 500 lines and honors .size-cap-allow", () => {
+  const dir = scratch({
+    "src/ok.rs": "x\n".repeat(500),
+    "src/long.rs": "x\n".repeat(501),
+    "src/allowed.rs": "x\n".repeat(501),
+    ".size-cap-allow": "src/allowed.rs\n",
+  });
+  const ok = run(dir, "size-cap", "src/ok.rs");
+  assert.equal(ok.status, 0, ok.stdout);
+  const r = run(dir, "size-cap", "src/ok.rs", "src/long.rs");
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /src\/long\.rs: 501 lines/);
+  assert.equal(run(dir, "size-cap", "src/allowed.rs").status, 0);
+});
+
+test("test-size-cap caps Rust integration tests at 800 lines", () => {
+  const dir = scratch({
+    "tests/ok.rs": "x\n".repeat(800),
+    "tests/long.rs": "x\n".repeat(801),
+    "crates/a/tests/long.rs": "x\n".repeat(801),
+  });
+  assert.equal(run(dir, "test-size-cap", "tests/ok.rs").status, 0);
+  for (const f of ["tests/long.rs", "crates/a/tests/long.rs"]) {
+    const r = run(dir, "test-size-cap", f);
+    assert.equal(r.status, 1, f);
+    assert.match(r.stdout, /: 801 lines/);
+  }
+});
+
 test("comment-hygiene with an allow file passes a clean file and still fails a tagged one", () => {
   const dir = scratch({
     "src/sw.js": "/** @param {string} p */\nexport const f = (p) => p;\n",

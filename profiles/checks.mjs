@@ -1,5 +1,5 @@
 // The language checks, each listed once. scripts/build-profiles.mjs writes them
-// into the flat profiles (ts.yml, python.yml, kotlin.yml) and into the marked job
+// into the flat profiles (ts.yml, python.yml, kotlin.yml, rust.yml) and into the marked job
 // lists of sci-tiered.yml. After any edit: node scripts/build-profiles.mjs
 //
 // A key at the top of a check is the same in both families. Where the families
@@ -116,6 +116,29 @@ controls strictness — the same contract as the TS/Python packs.
 
 Java: the same shape with spotless/google-java-format + checkstyle belongs in a
 separate profiles/java.yml pack; add it when a repo has *.java sources.
+`),
+  },
+  rs: {
+    file: "profiles/rust.yml",
+    header: lines(`
+Rust language pack.
+A repo opts in with:  extends: [profiles/rust.yml]
+
+Mirrors profiles/ts.yml, profiles/python.yml and profiles/kotlin.yml: ALL
+static-analysis checks run pre-commit (parallel) so breakage is caught
+immediately. There is NO pre-push section — a repo that wants a push safety net
+adds one in its own lefthook.yml.
+
+Cargo.lock must be committed: rs-clippy runs with --locked, so a missing or
+stale lockfile fails the commit instead of silently resolving dependencies.
+Rust tests (cargo test) and any build step belong in the repo's committed
+lefthook.yml, exactly as the TS and Kotlin packs leave test commands to the repo.
+
+rustfmt is file-scoped: rs-format-lint runs on the staged .rs files only, with
+--edition 2024 and skip_children=true, so children reached through a \`mod\` tree
+are formatted when they are themselves staged, never implicitly.
+Rust tooling is host-installed: rustfmt and cargo clippy come with the rustup
+toolchain (edition 2024 needs Rust 1.85+).
 `),
   },
 };
@@ -451,5 +474,65 @@ fi
         '$([ -f detekt.yml ] && printf -- "--config detekt.yml")',
       ],
     },
+  },
+
+  {
+    name: "rs-format-lint",
+    lang: "rs",
+    tier: "instant",
+    comment: [
+      "Auto-fix (format) and re-stage, so a style-only diff self-heals at",
+      "commit instead of bouncing the author/agent for a manual reformat +",
+      "recommit. rustfmt is file-scoped: it formats only the staged files and",
+      "skip_children keeps it from pulling in an unstaged module.",
+    ],
+    glob: "*.rs",
+    run: "rustfmt --edition 2024 --config skip_children=true {staged_files}",
+    stage_fixed: true,
+    flat: {
+      comment: [
+        "",
+        "CAVEAT (parallel: true): this WRITES while the read-only checks",
+        "(rs-size-cap/rs-clippy) read the same tree. rustfmt only rewrites files",
+        "that actually need it, so the common case (already-formatted staged",
+        "files) writes nothing and cannot race; a rare reformat could make a",
+        "concurrent reader fail THIS commit and a retry passes. Same tradeoff as",
+        "ts-format-lint.",
+      ],
+    },
+  },
+  {
+    name: "rs-size-cap",
+    lang: "rs",
+    tier: "instant",
+    comment: [
+      "Per-file line cap on production source (hygiene.sh exempts tests and only",
+      "caps src/bin/lib paths). Shared with the TS, Python and Kotlin packs.",
+    ],
+    glob: "*.rs",
+    run: hygiene("size-cap"),
+  },
+  {
+    name: "rs-test-size-cap",
+    lang: "rs",
+    tier: "instant",
+    comment: [
+      "Per-file line cap on Cargo integration tests (tests/*.rs, */tests/*.rs).",
+      "Glob is broad (*.rs); the script selects those paths and skips the rest.",
+    ],
+    glob: "*.rs",
+    run: hygiene("test-size-cap"),
+  },
+  {
+    name: "rs-clippy",
+    lang: "rs",
+    tier: "static",
+    comment: [
+      "Whole-workspace lint, glob-gated so it only runs when a .rs, .toml or",
+      ".lock is staged. --locked requires a committed Cargo.lock; warnings are",
+      "errors.",
+    ],
+    glob: "*.{rs,toml,lock}",
+    run: "cargo clippy --workspace --all-targets --locked -- -D warnings",
   },
 ];
