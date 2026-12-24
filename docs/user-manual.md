@@ -158,6 +158,21 @@ commits, or as set in the clone:
 git config land.checkpointEvery 60
 ```
 
+### Output
+
+A land that needed no rebase prints one line:
+
+```
+landed wt/1 d150c3c..a0ce814 (+3), pushed
+```
+
+The output of git, the commit checks, `pre-land` and `post-land` goes to `<common git dir>/land.log`,
+which holds the last land only. When a step fails, `land` prints the last 30 lines of that step, the
+path of the log and the error.
+
+Run `land` bare. In `land BRANCH | tail` the exit status is that of `tail`, so a failed land looks like
+a success.
+
 ### Exit status
 
 | Status | Meaning |

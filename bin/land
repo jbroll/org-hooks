@@ -23,6 +23,17 @@ git_common="$(cd "$git_common" && pwd)"
 MAIN_REPO="$(dirname "$git_common")"
 LOCK_FILE="$git_common/land.lock"
 
+LOG="$git_common/land.log"
+
+# Runs a step with its output in the log. A failed step shows the end of it.
+logged() {
+  start="$(($(wc -l < "$LOG") + 1))"
+  "$@" >> "$LOG" 2>&1 && return
+  tail -n "+$start" "$LOG" | tail -n 30 >&2
+  echo "  full output: $LOG" >&2
+  return 1
+}
+
 last_checkpoint() {
   git -C "$MAIN_REPO" describe --tags --match 'checkpoint-*' --abbrev=0 "$1" 2>/dev/null
 }
@@ -70,6 +81,8 @@ if ! flock -w "$LOCK_TIMEOUT" 9; then
   echo "error: could not acquire land lock within ${LOCK_TIMEOUT}s; another land in progress?" >&2
   exit 1
 fi
+
+: > "$LOG"
 
 main_branch="$(git -C "$MAIN_REPO" symbolic-ref --short HEAD 2>/dev/null)" || {
   echo "error: main repo is in detached HEAD state" >&2
@@ -171,7 +184,7 @@ merge_base="$(git -C "$MAIN_REPO" merge-base main "$branch")"
 if [ "$merge_base" != "$main_head" ]; then
   behind="$(git -C "$MAIN_REPO" rev-list --count "$branch..main")"
   echo "rebasing '$branch' onto current main ($behind commit(s) behind)..."
-  if ! git -C "$worktree_dir" rebase main; then
+  if ! logged git -C "$worktree_dir" rebase main; then
     echo "error: rebase of '$branch' onto main failed with conflicts" >&2
     echo "  worktree: $worktree_dir (mid-rebase; main untouched)" >&2
     echo "  conflicted files:" >&2
@@ -218,7 +231,7 @@ run_commit_checks() {
   echo "running the commit checks on '$branch' rebased onto main..."
   trap 'restore_branch; exit 130' INT TERM HUP
   git -C "$worktree_dir" update-ref --no-deref HEAD "$main_head"
-  if ! git -C "$worktree_dir" hook run pre-commit 9>&-; then
+  if ! logged git -C "$worktree_dir" hook run pre-commit 9>&-; then
     restore_branch
     echo "error: commit checks failed for '$branch' rebased onto main; nothing landed" >&2
     echo "  worktree: $worktree_dir ('$branch' is rebased; fix and commit there)" >&2
@@ -244,21 +257,20 @@ export LAND_BRANCH="$branch" LAND_MAIN_REPO="$MAIN_REPO" LAND_WORKTREE="$worktre
 
 if [ -x "$worktree_dir/scripts/pre-land" ]; then
   # Hooks run without fd 9 so a process they leave behind cannot hold the lock.
-  if ! (cd "$worktree_dir" && scripts/pre-land 9>&-); then
+  if ! (cd "$worktree_dir" && logged scripts/pre-land 9>&-); then
     echo "error: scripts/pre-land failed for '$branch'; nothing landed" >&2
     exit 1
   fi
 fi
 
 branch_head="$(git -C "$MAIN_REPO" rev-parse "$branch")"
-echo "lock acquired; landing $branch ($ahead commit(s)) onto main"
 
 cd "$MAIN_REPO"
 if [ "$in_place" = 1 ] && ! git switch -q main; then
   echo "error: could not switch the main checkout from '$branch' to main; nothing landed" >&2
   exit 1
 fi
-if ! git merge --ff-only "$branch"; then
+if ! logged git merge --ff-only "$branch"; then
   echo "error: ff-only merge failed unexpectedly (pre-checks passed)" >&2
   exit 1
 fi
@@ -270,30 +282,25 @@ if [ "$new_main" != "$branch_head" ]; then
   exit 1
 fi
 
-if [ "$in_place" = 1 ]; then
-  echo "landed $branch; main checkout now on main at $(git rev-parse --short HEAD)"
-else
-  git -C "$worktree_dir" reset --hard main
-  echo "landed $branch; main and worktree both at $(git rev-parse --short HEAD)"
-fi
+[ "$in_place" = 1 ] || logged git -C "$worktree_dir" reset --hard main
+landed="landed $branch $(git rev-parse --short "$main_head")..$(git rev-parse --short HEAD) (+$ahead)"
 
 # The local land is complete. A failure from here on is reported and makes the
 # exit status non-zero, but nothing is rolled back.
 failed=0
 
 # simple-ci bases every job on origin/HEAD, so main must reach origin.
-if git push origin main; then
-  echo "pushed main to origin"
+if logged git push origin main; then
+  echo "$landed, pushed"
 else
+  echo "$landed, NOT PUSHED"
   echo "FAILED: 'git push origin main'; the local land is complete, but origin/main is stale." >&2
   echo "  Re-run: git -C '$MAIN_REPO' push origin main" >&2
   failed=1
 fi
 
 if [ -x "$MAIN_REPO/scripts/post-land" ]; then
-  if scripts/post-land 9>&-; then
-    echo "ran scripts/post-land"
-  else
+  if ! logged scripts/post-land 9>&-; then
     echo "FAILED: scripts/post-land in $MAIN_REPO. Re-run:" >&2
     echo "  ( cd '$MAIN_REPO' && scripts/post-land )" >&2
     failed=1

@@ -93,6 +93,34 @@ test("lands, resets the worktree, pushes main and exits 0", (t) => {
   assert.equal(git(f.origin, "rev-parse", "main"), git(f.main, "rev-parse", "main"));
 });
 
+test("prints one line, with the output of git and the hooks in the log", (t) => {
+  const f = fixture(t);
+  for (const name of ["pre-land", "post-land"]) {
+    hook(join(f.wt, "scripts", name), `echo "${name} says"; echo "${name} warns" >&2`);
+  }
+  git(f.wt, "add", "scripts");
+  git(f.wt, "commit", "-q", "-m", "hooks");
+  const range = `${git(f.wt, "rev-parse", "--short", "main")}..${git(f.wt, "rev-parse", "--short", "HEAD")}`;
+  const r = f.land();
+  assert.equal(r.status, 0, out(r));
+  assert.equal(out(r), `landed wt/1 ${range} (+1), pushed\n`);
+  const log = readFileSync(join(f.main, ".git/land.log"), "utf8");
+  for (const text of ["pre-land says", "pre-land warns", "post-land says", "post-land warns"]) {
+    assert.ok(log.includes(text), text);
+  }
+});
+
+test("a failed step shows the end of its own output and names the log", (t) => {
+  const f = fixture(t);
+  hook(join(f.wt, "scripts/pre-land"), "seq -f 'line %g' 1 100; exit 1");
+  git(f.wt, "add", "scripts/pre-land");
+  git(f.wt, "commit", "-q", "-m", "pre-land");
+  const r = f.land();
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /^line 71\n[^]*line 100\n  full output: .*\/\.git\/land\.log\nerror: scripts\/pre-land failed/);
+  assert.match(readFileSync(join(f.main, ".git/land.log"), "utf8"), /^line 1\n/);
+});
+
 test("defaults to the current worktree's branch", (t) => {
   const f = fixture(t);
   f.commit("a.txt", "a\n");
@@ -428,6 +456,7 @@ test("exits non-zero when the push fails, keeping the local land", (t) => {
   const r = f.land();
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /git push origin main/);
+  assert.match(r.stdout, /landed wt\/1 .*, NOT PUSHED/);
   assert.equal(git(f.main, "rev-parse", "main"), git(f.wt, "rev-parse", "HEAD"));
 });
 
@@ -469,7 +498,6 @@ test("post-land runs in the main checkout with the landed version and the env", 
   git(f.wt, "commit", "-q", "-m", "post-land");
   const r = f.land();
   assert.equal(r.status, 0, out(r));
-  assert.match(r.stdout, /ran scripts\/post-land/);
   assert.equal(readFileSync(seen, "utf8").trim(), `${f.main}|wt/1|${f.main}|${f.wt}`);
 });
 
