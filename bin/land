@@ -314,7 +314,8 @@ if checkpoint="$(last_checkpoint main)"; then
   since="$(git rev-list --count "$checkpoint..main")"
   every="$(git config --type=int --default 30 land.checkpointEvery)"
   if [ "$since" -ge "$every" ]; then
-    echo "CHECKPOINT DUE: $since commits since the last one. Run: land --checkpoint"
+    doc="$(dirname "$(dirname "$(readlink -f "$0")")")/docs/checkpoint.md"
+    echo "CHECKPOINT DUE: $since commits since the last one. Follow $doc"
   fi
 fi
 

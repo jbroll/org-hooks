@@ -135,8 +135,10 @@ In a repo whose landed work is reviewed every so many commits, `land` keeps coun
 due, the land ends with:
 
 ```
-CHECKPOINT DUE: 61 commits since the last one. Run: land --checkpoint
+CHECKPOINT DUE: 61 commits since the last one. Follow /home/john/src/org-hooks/docs/checkpoint.md
 ```
+
+[checkpoint.md](checkpoint.md) has the steps of the review.
 
 `land --checkpoint` marks the tip of `main` with a tag, pushes the tag, and prints the commits to
 review, from the checkpoint before to this one:

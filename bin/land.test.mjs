@@ -19,6 +19,7 @@ import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 
 const LAND = join(dirname(fileURLToPath(import.meta.url)), "land");
+const CHECKPOINT_DOC = join(dirname(dirname(LAND)), "docs/checkpoint.md");
 
 // A commit hook exports GIT_DIR and friends; children must not act on the hooked repo.
 const baseEnv = () => ({
@@ -556,7 +557,9 @@ test("says that a checkpoint is due until --checkpoint marks one", (t) => {
   const first = short();
   assert.equal(ok(["--checkpoint"]), `first checkpoint marked at ${first}\n`);
   assert.doesNotMatch(landOne("d"), /checkpoint/i);
-  assert.match(landOne("e"), /^CHECKPOINT DUE: 2 commits since the last one/m);
+  const due = landOne("e");
+  assert.match(due, /^CHECKPOINT DUE: 2 commits since the last one/m);
+  assert.ok(due.includes(`Follow ${CHECKPOINT_DOC}\n`) && existsSync(CHECKPOINT_DOC), due);
   assert.match(landOne("f"), /^CHECKPOINT DUE: 3 commits since the last one/m);
   const range = `checkpoint marked; review ${first}..${short()}\n`;
   assert.equal(ok(["--checkpoint"]), range);
