@@ -539,22 +539,40 @@ test("takes the lock before validating, so edits made while waiting are refused 
   assert.notEqual(git(f.main, "rev-parse", "main"), git(f.wt, "rev-parse", "HEAD"));
 });
 
-test("says that a checkpoint is due, and says nothing before that or without a tag", (t) => {
+test("says that a checkpoint is due until --checkpoint marks one", (t) => {
   const f = fixture(t);
   git(f.main, "config", "land.checkpointEvery", "2");
-  const landOne = (file) => {
-    f.commit(file, "x\n");
-    const r = f.land();
+  const ok = (args) => {
+    const r = f.land(args);
     assert.equal(r.status, 0, out(r));
     return r.stdout;
   };
+  const landOne = (file) => {
+    f.commit(file, "x\n");
+    return ok();
+  };
+  const short = () => git(f.main, "rev-parse", "--short", "main");
   for (const file of ["a", "b", "c"]) assert.doesNotMatch(landOne(file), /checkpoint/i);
-  git(f.main, "tag", "checkpoint-1");
+  const first = short();
+  assert.equal(ok(["--checkpoint"]), `first checkpoint marked at ${first}\n`);
   assert.doesNotMatch(landOne("d"), /checkpoint/i);
-  assert.match(landOne("e"), /^CHECKPOINT DUE: 2 commits since checkpoint-1/m);
-  assert.match(landOne("f"), /^CHECKPOINT DUE: 3 commits since checkpoint-1/m);
-  git(f.main, "tag", "-a", "-m", "reviewed", "checkpoint-2", "main~1");
-  assert.match(landOne("g"), /^CHECKPOINT DUE: 2 commits since checkpoint-2/m);
+  assert.match(landOne("e"), /^CHECKPOINT DUE: 2 commits since the last one/m);
+  assert.match(landOne("f"), /^CHECKPOINT DUE: 3 commits since the last one/m);
+  const range = `checkpoint marked; review ${first}..${short()}\n`;
+  assert.equal(ok(["--checkpoint"]), range);
+  assert.equal(ok(["--checkpoint"]), range, "a second run changes nothing");
+  assert.equal(git(f.origin, "tag", "--points-at", "main"), git(f.main, "tag", "--points-at", "main"));
+  assert.equal(git(f.origin, "tag").split("\n").length, 2);
+  assert.doesNotMatch(landOne("g"), /checkpoint/i);
+});
+
+test("--checkpoint refuses a commit that is not on main", (t) => {
+  const f = fixture(t);
+  f.commit("a", "a\n");
+  const r = f.land(["--checkpoint", "wt/1"]);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /is not on main/);
+  assert.equal(git(f.main, "tag"), "");
 });
 
 test("ignores GIT_* variables inherited from a commit hook", (t) => {

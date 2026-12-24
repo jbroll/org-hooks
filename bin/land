@@ -2,7 +2,8 @@
 # land: fast-forward main onto a branch, reset the branch's worktree to it, push
 # main, and run the repo's post-land hook. See docs/user-manual.md.
 #
-# Usage: land [BRANCH]    (BRANCH defaults to the current worktree's branch)
+# Usage: land [BRANCH]              (BRANCH defaults to the current worktree's branch)
+#        land --checkpoint [COMMIT]  mark COMMIT (default main) as reviewed up to here
 
 set -e
 
@@ -22,8 +23,31 @@ git_common="$(cd "$git_common" && pwd)"
 MAIN_REPO="$(dirname "$git_common")"
 LOCK_FILE="$git_common/land.lock"
 
+last_checkpoint() {
+  git -C "$MAIN_REPO" describe --tags --match 'checkpoint-*' --abbrev=0 "$1" 2>/dev/null
+}
+
+if [ "${1:-}" = --checkpoint ] && [ $# -le 2 ]; then
+  commit="$(git -C "$MAIN_REPO" rev-parse --verify --short "${2:-main}^{commit}")"
+  git -C "$MAIN_REPO" merge-base --is-ancestor "$commit" main || {
+    echo "error: $commit is not on main" >&2
+    exit 1
+  }
+  tag="checkpoint-$(git -C "$MAIN_REPO" log -1 --format=%cd --date=format:%Y%m%d "$commit")-$commit"
+  # A retry after a failed push finds the tag there.
+  git -C "$MAIN_REPO" rev-parse -q --verify "refs/tags/$tag" >/dev/null \
+    || git -C "$MAIN_REPO" tag "$tag" "$commit"
+  git -C "$MAIN_REPO" push -q origin "refs/tags/$tag"
+  if previous="$(last_checkpoint "$commit^")"; then
+    echo "checkpoint marked; review $(git -C "$MAIN_REPO" rev-parse --short "$previous^{commit}")..$commit"
+  else
+    echo "first checkpoint marked at $commit"
+  fi
+  exit 0
+fi
+
 if [ $# -gt 1 ]; then
-  echo "usage: land [BRANCH]" >&2
+  echo "usage: land [BRANCH] | land --checkpoint [COMMIT]" >&2
   exit 1
 fi
 branch="${1:-$(git symbolic-ref --short -q HEAD || true)}"
@@ -286,13 +310,11 @@ if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
 fi
 
 # Repos without a checkpoint-* tag have no checkpoint reviews.
-if checkpoint="$(git describe --tags --match 'checkpoint-*' --abbrev=0 2>/dev/null)"; then
+if checkpoint="$(last_checkpoint main)"; then
   since="$(git rev-list --count "$checkpoint..main")"
   every="$(git config --type=int --default 30 land.checkpointEvery)"
   if [ "$since" -ge "$every" ]; then
-    echo "CHECKPOINT DUE: $since commits since $checkpoint (due every $every)."
-    echo "  Start the reviews, then tag the commit they cover and push the tag:"
-    echo "  git tag checkpoint-N COMMIT && git push origin checkpoint-N"
+    echo "CHECKPOINT DUE: $since commits since the last one. Run: land --checkpoint"
   fi
 fi
 

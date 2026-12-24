@@ -4,6 +4,7 @@
 
 ```
 land [BRANCH]
+land --checkpoint [COMMIT]
 ```
 
 Fast-forwards `main` in a repo's main checkout onto `BRANCH`, resets `BRANCH`'s worktree to the
@@ -130,17 +131,26 @@ through `file:` dependencies.
 
 ### Checkpoints
 
-A repo whose landed work is reviewed every so many commits marks each reviewed commit with a tag
-`checkpoint-N`:
+In a repo whose landed work is reviewed every so many commits, `land` keeps count. When a review is
+due, the land ends with:
 
-```sh
-git tag checkpoint-16 COMMIT && git push origin checkpoint-16
+```
+CHECKPOINT DUE: 61 commits since the last one. Run: land --checkpoint
 ```
 
-After each land, `land` counts the commits on `main` since the nearest such tag. From
-`land.checkpointEvery` commits on (default 30) it ends with `CHECKPOINT DUE`, the count and the
-tag. Below that it prints nothing. A checkpoint that is due does not stop a land or change the exit
-status. A repo without a `checkpoint-*` tag is not counted. The interval is set for each clone:
+`land --checkpoint` marks the tip of `main` with a tag, pushes the tag, and prints the commits to
+review, from the checkpoint before to this one:
+
+```
+checkpoint marked; review 0394ba3..d150c3c
+```
+
+`land --checkpoint COMMIT` marks an earlier commit of `main`. The tag is named after the date and
+hash of the commit, such as `checkpoint-20261224-0394ba3`. Running it twice changes nothing.
+
+The first `land --checkpoint` starts the counting. Before it `land` says nothing about checkpoints.
+A checkpoint that is due does not stop a land or change the exit status. It is due after 30
+commits, or as set in the clone:
 
 ```sh
 git config land.checkpointEvery 60
