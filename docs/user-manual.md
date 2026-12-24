@@ -52,6 +52,7 @@ the repo is refused.
 10. Run `scripts/post-land` from the main checkout, if it is executable.
 11. Warn if the main checkout has tracked changes, since the next land would refuse. Untracked
     files are ignored, as they are by the checks in step 3.
+12. Say `CHECKPOINT DUE` if a checkpoint review is due. See [Checkpoints](#checkpoints).
 
 The land is complete after step 8. A failure in step 9 or 10 is reported with the command to
 re-run and makes `land` exit 1, but nothing is rolled back.
@@ -126,6 +127,24 @@ Use `pre-land` for checks that depend on the machine rather than the code, such 
 version that would make `post-land` rewrite a lockfile. Use `post-land` to refresh the main
 checkout, such as `npm install && npm run build` for local consumers that link its build output
 through `file:` dependencies.
+
+### Checkpoints
+
+A repo whose landed work is reviewed every so many commits marks each reviewed commit with a tag
+`checkpoint-N`:
+
+```sh
+git tag checkpoint-16 COMMIT && git push origin checkpoint-16
+```
+
+After each land, `land` counts the commits on `main` since the nearest such tag. From
+`land.checkpointEvery` commits on (default 30) it ends with `CHECKPOINT DUE`, the count and the
+tag. Below that it prints nothing. A checkpoint that is due does not stop a land or change the exit
+status. A repo without a `checkpoint-*` tag is not counted. The interval is set for each clone:
+
+```sh
+git config land.checkpointEvery 60
+```
 
 ### Exit status
 

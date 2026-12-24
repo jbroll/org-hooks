@@ -539,6 +539,24 @@ test("takes the lock before validating, so edits made while waiting are refused 
   assert.notEqual(git(f.main, "rev-parse", "main"), git(f.wt, "rev-parse", "HEAD"));
 });
 
+test("says that a checkpoint is due, and says nothing before that or without a tag", (t) => {
+  const f = fixture(t);
+  git(f.main, "config", "land.checkpointEvery", "2");
+  const landOne = (file) => {
+    f.commit(file, "x\n");
+    const r = f.land();
+    assert.equal(r.status, 0, out(r));
+    return r.stdout;
+  };
+  for (const file of ["a", "b", "c"]) assert.doesNotMatch(landOne(file), /checkpoint/i);
+  git(f.main, "tag", "checkpoint-1");
+  assert.doesNotMatch(landOne("d"), /checkpoint/i);
+  assert.match(landOne("e"), /^CHECKPOINT DUE: 2 commits since checkpoint-1/m);
+  assert.match(landOne("f"), /^CHECKPOINT DUE: 3 commits since checkpoint-1/m);
+  git(f.main, "tag", "-a", "-m", "reviewed", "checkpoint-2", "main~1");
+  assert.match(landOne("g"), /^CHECKPOINT DUE: 2 commits since checkpoint-2/m);
+});
+
 test("ignores GIT_* variables inherited from a commit hook", (t) => {
   const f = fixture(t);
   const decoy = join(f.tmp, "decoy");
