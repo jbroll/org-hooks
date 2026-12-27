@@ -11,6 +11,9 @@ Work that already runs goes on.
      Its brief is `~/.claude/skills/running-rounds/process-review.md`.
    - **Seams**: do the changes that landed separately work together? It runs probes on the paths
      where they meet, and on code that several of them use.
+     It also counts, for each step that many files write (arguments, opening files, messages, test
+     setup), the users of the shared piece and the hand-written copies, and gives the command that
+     counts them. A sample of files is no answer.
    - **Checks**: could a broken program still pass a test, a gate or a comparison?
 3. Go on with other work while they run. Lands are allowed.
 4. When they report, verify each finding yourself, once if two reviewers have it.
