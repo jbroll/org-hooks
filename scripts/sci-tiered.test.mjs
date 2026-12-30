@@ -69,3 +69,45 @@ test("a passing ci/before-test-push is followed by the dispatch", { skip }, () =
   const r = coverageUnion({ "a.ts": "export {};\n", "ci/before-test-push": "#!/bin/sh\n" });
   assert.deepEqual(r.pushed, ["push repo/ci/test"]);
 });
+
+/** Whether lefthook selects the check `job` when `files` are staged. A stub on PATH stands in for its `tool`. */
+function starts(job, tool, files) {
+  const dir = mkdtempSync(join(tmpdir(), "sci-tiered-"));
+  const repo = join(dir, "repo");
+  mkdirSync(join(dir, "bin"));
+  writeFileSync(join(dir, "bin", tool), "#!/bin/sh\n", { mode: 0o755 });
+  mkdirSync(repo);
+  cpSync(PROFILE, join(repo, "lefthook.yml"));
+  for (const name of files) {
+    mkdirSync(dirname(join(repo, name)), { recursive: true });
+    writeFileSync(join(repo, name), "\n");
+  }
+  spawnSync("git", ["init", "-q"], { cwd: repo });
+  spawnSync("git", ["add", ...files], { cwd: repo });
+  const r = spawnSync("lefthook", ["run", "pre-commit", "--job", job], {
+    cwd: repo,
+    env: { ...process.env, PATH: `${join(dir, "bin")}:${process.env.PATH}`, ORG_HOOKS: join(dirname(PROFILE), "..") },
+    encoding: "utf8",
+  });
+  rmSync(dir, { recursive: true, force: true });
+  const output = r.stdout + r.stderr;
+  if (output.includes(`no job matching ${job}`)) return false;
+  assert.match(output, new RegExp(`${job} ❯`));
+  return true;
+}
+
+test("clippy starts for a file it reads, at the root or in a crate", { skip }, () => {
+  for (const f of ["a.rs", "crates/x/src/lib.rs", "Cargo.toml", "crates/x/Cargo.toml", "Cargo.lock", "clippy.toml", ".clippy.toml", "rust-toolchain.toml", ".cargo/config.toml"])
+    assert.equal(starts("rs-clippy", "cargo", [f]), true, f);
+});
+
+test("clippy does not start for another tool's .toml or .lock file", { skip }, () => {
+  for (const f of ["pyproject.toml", "app/pyproject.toml", "uv.lock", "ruff.toml"])
+    assert.equal(starts("rs-clippy", "cargo", [f]), false, f);
+});
+
+test("the Python dependency check starts for pyproject.toml and not for Cargo.toml", { skip }, () => {
+  assert.equal(starts("py-deps", "uv", ["pyproject.toml"]), true);
+  assert.equal(starts("py-deps", "uv", ["app/pyproject.toml"]), true);
+  assert.equal(starts("py-deps", "uv", ["Cargo.toml"]), false);
+});

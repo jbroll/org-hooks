@@ -368,8 +368,8 @@ export const checks = [
       "Unused / missing / misplaced dependencies. Gated on .py AND manifests",
       "so a pure-manifest edit (adding a dep) is checked too.",
     ],
-    flat: { glob: "*.{py,toml,txt}", run: "uv tool run deptry ." },
-    tiered: { glob: "*.{py,toml}", run: pyRun("uv tool run deptry .") },
+    flat: { glob: "{*.py,*pyproject.toml,*.txt}", run: "uv tool run deptry ." },
+    tiered: { glob: "{*.py,*pyproject.toml}", run: pyRun("uv tool run deptry .") },
   },
   {
     name: "py-circular",
@@ -542,11 +542,11 @@ fi
     lang: "rs",
     tier: "static",
     comment: [
-      "Whole-workspace lint, glob-gated so it only runs when a .rs, .toml or",
-      ".lock is staged. --locked requires a committed Cargo.lock; warnings are",
-      "errors.",
+      "Whole-workspace lint, run when a file clippy reads is staged. The files are",
+      "named because other tools have .toml and .lock files too. * matches across",
+      "folders. --locked requires a committed Cargo.lock; warnings are errors.",
     ],
-    glob: "*.{rs,toml,lock}",
+    glob: "{*.rs,*Cargo.toml,*Cargo.lock,*clippy.toml,*rust-toolchain.toml,*.cargo/config.toml}",
     run: "cargo clippy --workspace --all-targets --locked -- -D warnings",
   },
 

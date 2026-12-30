@@ -80,7 +80,7 @@ pre-commit:
     py-deps:
       # Unused / missing / misplaced dependencies. Gated on .py AND manifests
       # so a pure-manifest edit (adding a dep) is checked too.
-      glob: '*.{py,toml,txt}'
+      glob: '{*.py,*pyproject.toml,*.txt}'
       run: 'uv tool run deptry .'
     py-circular:
       # Architecture / no-cycle contracts (the dpdm analog). Runs ONLY when the
